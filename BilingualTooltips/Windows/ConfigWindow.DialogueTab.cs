@@ -73,10 +73,6 @@ public partial class ConfigWindow
                     _plugin.DialogueHandler.OnTalkDialogueLanguagesChanged();
                 }
             });
-        ImGui.SameLine();
-        ImGuiComponents.HelpMarker(
-            "Korean and Traditional Chinese NPC dialogue data are not supported yet because client-derived source bundles are still missing.\n" +
-            "If you have access to a Korean or Traditional Chinese client and would like to help, please contact me on GitHub or Discord.");
 
         layout.BeginRow("Target language", Ui.ColourWhiteDim);
         DrawDialogueLanguageCombo(
@@ -279,7 +275,7 @@ public partial class ConfigWindow
         ImGui.SetNextItemWidth(220);
         ImGui.SetNextWindowSizeConstraints(new Vector2(220, popupHeight), new Vector2(320, popupHeight));
         using var background = SettingsControls.PushManagedControlBackground(managed);
-        if (!ImGui.BeginCombo(id, current.DisplayNameWithSupportStatus()))
+        if (!ImGui.BeginCombo(id, current.DisplayName()))
         {
             if (disabled) ImGui.EndDisabled();
             return;
@@ -287,15 +283,10 @@ public partial class ConfigWindow
 
         foreach (var type in options)
         {
-            var supported = type is BttLanguage.Off or BttLanguage.Auto || type.IsReleaseSupported();
-            if (!supported) ImGui.BeginDisabled();
-
-            if (ImGui.Selectable(type.DisplayNameWithSupportStatus(), type == current) && type != current)
+            if (ImGui.Selectable(type.DisplayName(), type == current) && type != current)
             {
                 onChanged(type);
             }
-
-            if (!supported) ImGui.EndDisabled();
         }
 
         ImGui.EndCombo();

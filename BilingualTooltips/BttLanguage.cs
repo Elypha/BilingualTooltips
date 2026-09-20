@@ -28,15 +28,6 @@ public static class BttLanguageExtensions
         BttLanguage.Korean,
     ];
 
-    public static readonly BttLanguage[] ReleaseLanguages =
-    [
-        BttLanguage.Japanese,
-        BttLanguage.English,
-        BttLanguage.German,
-        BttLanguage.French,
-        BttLanguage.SimplifiedChinese,
-    ];
-
     public static readonly BttLanguage[] PackageLanguages =
     [
         BttLanguage.Japanese,
@@ -69,8 +60,6 @@ public static class BttLanguageExtensions
         ClientLanguage.French => BttLanguage.French,
         _ => BttLanguage.Japanese,
     };
-
-    public static bool IsReleaseSupported(this BttLanguage language) => ReleaseLanguages.Contains(language);
 
     public static bool IsGameClientSupported(this BttLanguage language) => GameClientLanguages.Contains(language);
 
@@ -133,9 +122,4 @@ public static class BttLanguageExtensions
         BttLanguage.Korean => "Korean",
         _ => language.ToString(),
     };
-
-    public static string DisplayNameWithSupportStatus(this BttLanguage language) =>
-        language is BttLanguage.Off or BttLanguage.Auto || language.IsReleaseSupported()
-            ? language.DisplayName()
-            : $"{language.DisplayName()} (unsupported)";
 }

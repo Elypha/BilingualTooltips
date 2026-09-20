@@ -14,7 +14,7 @@ public partial class ConfigWindow
 
         ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.5f * padding * ImGui.GetTextLineHeight()));
         ImGui.TextWrapped("Thanks for being interested in testing this niche plugin!");
-        ImGui.TextWrapped("Feedback, bug reports, and data-source help are all welcome via:");
+        ImGui.TextWrapped("Feedback and bug reports are welcome via:");
         ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.5f * ImGui.GetTextLineHeight()));
 
         DrawHelpQuoteItem(
@@ -29,13 +29,6 @@ public partial class ConfigWindow
 
         ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.5f * ImGui.GetTextLineHeight()));
         DrawInterfaceCuesSection();
-
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.5f * ImGui.GetTextLineHeight()));
-        ImGui.TextColored(Ui.ColourCyan, "Dialogue data volunteers");
-        ImGui.TextWrapped(
-            "Korean and Traditional Chinese NPC dialogue data are not supported yet because client-derived source bundles are still missing.");
-        ImGui.TextWrapped(
-            "If you have access to a Korean or Traditional Chinese client and would like to help, please contact me on GitHub or Discord.");
     }
 
     private static void DrawHelpQuoteItem(

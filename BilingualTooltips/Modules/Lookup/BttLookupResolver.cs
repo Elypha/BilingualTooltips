@@ -132,9 +132,6 @@ public sealed class BttLookupResolver
         BttLanguage language,
         DialogueRenderProfile profile)
     {
-        if (!language.IsReleaseSupported())
-            return new BttLookupResolvedLine(language, BttLookupDisplay.DialogueDataSourceUnavailableMessage, false);
-
         try
         {
             if (!_plugin.DialogueStoreProvider.TryGetStore(DialogueShardRequirement.ForLookupHistory(), out var store))

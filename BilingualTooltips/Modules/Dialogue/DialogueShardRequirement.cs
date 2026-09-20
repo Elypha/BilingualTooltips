@@ -22,13 +22,13 @@ public sealed class DialogueShardRequirement : IEquatable<DialogueShardRequireme
     {
         inputLanguage = inputLanguage.ResolveInput();
         return new DialogueShardRequirement(
-            ReleaseShardSet(targetLanguage),
-            ReleaseShardSet(inputLanguage));
+            ShardSet(targetLanguage),
+            ShardSet(inputLanguage));
     }
 
     public static DialogueShardRequirement ForLookupHistory() =>
         new(
-            BttLanguageExtensions.ReleaseLanguages.ToHashSet(),
+            BttLanguageExtensions.AllLanguages.ToHashSet(),
             new HashSet<BttLanguage>());
 
     public static DialogueShardRequirement Merge(IEnumerable<DialogueShardRequirement> requirements)
@@ -71,6 +71,6 @@ public sealed class DialogueShardRequirement : IEquatable<DialogueShardRequireme
         return hash.ToHashCode();
     }
 
-    private static HashSet<BttLanguage> ReleaseShardSet(BttLanguage language) =>
-        language.IsReleaseSupported() ? [language] : new HashSet<BttLanguage>();
+    private static HashSet<BttLanguage> ShardSet(BttLanguage language) =>
+        BttLanguageExtensions.AllLanguages.Contains(language) ? [language] : new HashSet<BttLanguage>();
 }

@@ -91,9 +91,7 @@ public sealed class DialogueStore
     public DialogueMatch? Match(string text, BttLanguage inputLanguage, BttLanguage targetLanguage)
     {
         inputLanguage = inputLanguage.ResolveInput();
-        if (inputLanguage is BttLanguage.Off or BttLanguage.Auto) return null;
-        if (targetLanguage is BttLanguage.Off or BttLanguage.Auto) return null;
-        if (!inputLanguage.IsReleaseSupported() || !targetLanguage.IsReleaseSupported()) return null;
+        if (!BttLanguageExtensions.AllLanguages.Contains(inputLanguage) || !BttLanguageExtensions.AllLanguages.Contains(targetLanguage)) return null;
 
         var matchShard = GetMatchShard(inputLanguage);
         var templateShard = GetTemplateShard(targetLanguage);
@@ -124,13 +122,13 @@ public sealed class DialogueStore
         foreach (var language in requirement.TemplateShards)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (language.IsReleaseSupported()) GetTemplateShard(language);
+            GetTemplateShard(language);
         }
 
         foreach (var language in requirement.MatchShards)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (language.IsReleaseSupported()) GetMatchShard(language);
+            GetMatchShard(language);
         }
     }
 
@@ -166,8 +164,7 @@ public sealed class DialogueStore
         out string text)
     {
         text = "";
-        if (language is BttLanguage.Off or BttLanguage.Auto) return false;
-        if (!language.IsReleaseSupported()) return false;
+        if (!BttLanguageExtensions.AllLanguages.Contains(language)) return false;
         if (!_common.TryGetEntryId(key, out var entryId)) return false;
         if (!_common.HasLanguage(entryId, language)) return false;
 

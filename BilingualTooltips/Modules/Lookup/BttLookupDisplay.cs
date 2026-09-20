@@ -18,7 +18,6 @@ public static class BttLookupDisplay
 
     public const string GameTextSourceUnavailableMessage = "Game text source is not available yet.";
     public const string GameUiTextSourceUnavailableMessage = "Game UI text source is not available yet.";
-    public const string DialogueDataSourceUnavailableMessage = "Dialogue data source is not available yet.";
     public const string DialogueDataLoadingMessage = "Dialogue data is loading.";
     public const string NoDialoguePackageInstalledMessage = "No dialogue package is installed.";
     public const string NoTextInLanguageMessage = "No text in this language.";
