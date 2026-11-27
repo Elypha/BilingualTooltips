@@ -1,11 +1,11 @@
-using System.Collections.Concurrent;
 using Dalamud.Game.Gui;
 using Dalamud.Utility;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using Lumina.Excel;
 using Lumina.Excel.Sheets;
 using Lumina.Text.ReadOnly;
-using ClientLanguage = Dalamud.Game.ClientLanguage;
+using BilingualTooltips.Modules.Actions;
+using BilingualTooltips.Modules.GameText;
 
 namespace BilingualTooltips.Modules;
 
@@ -13,10 +13,10 @@ public static class GameTextResolver
 {
     public enum ContentType
     {
-        Unknown,
-        Duty,
-        Roulette,
-        CosmicMission,
+        Unknown = 0,
+        Duty = 1,
+        Roulette = 2,
+        CosmicMission = 3,
     }
 
     public readonly record struct TooltipText(string Name, string Description);
@@ -27,88 +27,82 @@ public static class GameTextResolver
 
     private sealed record ActionTooltipRule(
         Func<HoveredAction, uint> Id,
-        Func<uint, BttLanguage, string> Name,
-        Func<uint, BttLanguage, string> Description
+        ActionTextKind Source,
+        Func<uint, BttLanguage, string?> Name,
+        Func<uint, BttLanguage, string?> Description
     );
 
     private static readonly Dictionary<DetailKind, ActionTooltipRule> ActionRules = new()
     {
         [DetailKind.Action] = new(
             static action => action.ActionId,
-            static (id, language) => Read<Lumina.Excel.Sheets.Action>(id, language, static row => row.Name),
-            static (id, language) => Read<ActionTransient>(id, language, static row => row.Description)),
+            ActionTextKind.Action,
+            static (id, language) => ReadClientText<Lumina.Excel.Sheets.Action>(id, language, static row => row.Name),
+            static (id, language) => ReadClientText<ActionTransient>(id, language, static row => row.Description)),
         [DetailKind.GeneralAction] = new(
             static action => action.BaseActionId,
-            static (id, language) => Read<GeneralAction>(id, language, static row => row.Name),
-            static (id, language) => Read<GeneralAction>(id, language, static row => row.Description)),
+            ActionTextKind.GeneralAction,
+            static (id, language) => ReadClientText<GeneralAction>(id, language, static row => row.Name),
+            static (id, language) => ReadClientText<GeneralAction>(id, language, static row => row.Description)),
         [DetailKind.Trait] = new(
             static action => action.ActionId,
-            static (id, language) => Read<Trait>(id, language, static row => row.Name),
-            static (id, language) => Read<TraitTransient>(id, language, static row => row.Description)),
+            ActionTextKind.Trait,
+            static (id, language) => ReadClientText<Trait>(id, language, static row => row.Name),
+            static (id, language) => ReadClientText<TraitTransient>(id, language, static row => row.Description)),
         [DetailKind.MainCommand] = new(
             static action => action.ActionId,
-            static (id, language) => Read<MainCommand>(id, language, static row => row.Name),
-            static (id, language) => Read<MainCommand>(id, language, static row => row.Description)),
+            ActionTextKind.MainCommand,
+            static (id, language) => ReadClientText<MainCommand>(id, language, static row => row.Name),
+            static (id, language) => ReadClientText<MainCommand>(id, language, static row => row.Description)),
         [DetailKind.Companion] = new(
             static action => action.ActionId,
-            static (id, language) => Read<Companion>(id, language, static row => row.Singular),
-            static (id, language) => Read<CompanionTransient>(id, language, static row => row.Description)),
+            ActionTextKind.Companion,
+            static (id, language) => ReadClientText<Companion>(id, language, static row => row.Singular),
+            static (id, language) => ReadClientText<CompanionTransient>(id, language, static row => row.Description)),
         [DetailKind.Mount] = new(
             static action => action.ActionId,
-            static (id, language) => Read<Mount>(id, language, static row => row.Singular),
-            static (id, language) => Read<MountTransient>(id, language, static row => row.Description)),
+            ActionTextKind.Mount,
+            static (id, language) => ReadClientText<Mount>(id, language, static row => row.Singular),
+            static (id, language) => ReadClientText<MountTransient>(id, language, static row => row.Description)),
 
         // DeepDungeon
         [DetailKind.DeepDungeonItem] = new(
             static action => action.ActionId,
-            static (id, language) => Read<DeepDungeonItem>(id, language, static row => row.Name),
-            static (id, language) => Read<DeepDungeonItem>(id, language, static row => row.Tooltip)),
+            ActionTextKind.DeepDungeonItem,
+            static (id, language) => ReadClientText<DeepDungeonItem>(id, language, static row => row.Name),
+            static (id, language) => ReadClientText<DeepDungeonItem>(id, language, static row => row.Tooltip)),
         // extra deep-dungeon and Bozja/Zadnor special tooltip sources, pending test
         [DetailKind.DeepDungeonEquipment] = new(
             static action => action.ActionId,
-            static (id, language) => Read<DeepDungeonEquipment>(id, language, static row => row.Name),
-            static (id, language) => Read<DeepDungeonEquipment>(id, language, static row => row.Description)),
+            ActionTextKind.DeepDungeonEquipment,
+            static (id, language) => ReadClientText<DeepDungeonEquipment>(id, language, static row => row.Name),
+            static (id, language) => ReadClientText<DeepDungeonEquipment>(id, language, static row => row.Description)),
         [DetailKind.DeepDungeonEquipment2] = new(
             static action => action.ActionId,
-            static (id, language) => Read<DeepDungeonEquipment>(id, language, static row => row.Name),
-            static (id, language) => Read<DeepDungeonEquipment>(id, language, static row => row.Description)),
+            ActionTextKind.DeepDungeonEquipment,
+            static (id, language) => ReadClientText<DeepDungeonEquipment>(id, language, static row => row.Name),
+            static (id, language) => ReadClientText<DeepDungeonEquipment>(id, language, static row => row.Description)),
         [DetailKind.DeepDungeonMagicStone] = new(
             static action => action.ActionId,
-            static (id, language) => Read<DeepDungeonMagicStone>(id, language, static row => row.Name),
-            static (id, language) => Read<DeepDungeonMagicStone>(id, language, static row => row.Tooltip)),
+            ActionTextKind.DeepDungeonMagicStone,
+            static (id, language) => ReadClientText<DeepDungeonMagicStone>(id, language, static row => row.Name),
+            static (id, language) => ReadClientText<DeepDungeonMagicStone>(id, language, static row => row.Tooltip)),
         [DetailKind.DeepDungeonDemiclone] = new(
             static action => action.ActionId,
-            static (id, language) => Read<DeepDungeonDemiclone>(id, language, static row => row.TitleCase),
-            static (id, language) => Read<DeepDungeonDemiclone>(id, language, static row => row.Description)),
+            ActionTextKind.DeepDungeonDemiclone,
+            static (id, language) => ReadClientText<DeepDungeonDemiclone>(id, language, static row => row.TitleCase),
+            static (id, language) => ReadClientText<DeepDungeonDemiclone>(id, language, static row => row.Description)),
         [DetailKind.DeepDungeon4GimmickEffect] = new(
             static action => action.ActionId,
-            static (id, language) => Read<DeepDungeon4GimmickEffectTransient>(id, language, static row => row.Name),
-            static (id, language) => Read<DeepDungeon4GimmickEffectTransient>(id, language, static row => row.Description)),
+            ActionTextKind.DeepDungeon4GimmickEffect,
+            static (id, language) => ReadClientText<DeepDungeon4GimmickEffectTransient>(id, language, static row => row.Name),
+            static (id, language) => ReadClientText<DeepDungeon4GimmickEffectTransient>(id, language, static row => row.Description)),
         [DetailKind.MYCTemporaryItem] = new(
             static action => action.ActionId,
-            static (id, language) => ReadMycTemporaryItemAction(id, language, static row => row.Name),
-            static (id, language) => ReadMycTemporaryItemActionTransient(id, language, static row => row.Description)),
+            ActionTextKind.MycTemporaryItem,
+            static (id, language) => ReadClientText<Lumina.Excel.Sheets.Action>(id, language, static row => row.Name),
+            static (id, language) => ReadClientText<ActionTransient>(id, language, static row => row.Description)),
     };
-
-    private static readonly ConcurrentDictionary<(Type RowType, ClientLanguage Language), object> Sheets = [];
-
-    private static ExcelSheet<T> Sheet<T>(ClientLanguage language)
-        where T : struct, IExcelRow<T> =>
-        (ExcelSheet<T>)Sheets.GetOrAdd(
-            (typeof(T), language),
-            static key => Service.Data.GetExcelSheet<T>(key.Language));
-
-    private static string Read<T>(uint rowId, BttLanguage language, Func<T, ReadOnlySeString> read)
-        where T : struct, IExcelRow<T> =>
-        language.TryGetClientLanguage(out var clientLanguage)
-            ? Read(rowId, clientLanguage, read)
-            : string.Empty;
-
-    private static string Read<T>(uint rowId, ClientLanguage language, Func<T, ReadOnlySeString> read)
-        where T : struct, IExcelRow<T> =>
-        Sheet<T>(language).TryGetRow(rowId, out var row)
-            ? read(row).ExtractText()
-            : string.Empty;
 
     // action and item tooltips
     // --------------------------------
@@ -140,28 +134,50 @@ public static class GameTextResolver
     {
         text = default;
         if (!ActionRules.TryGetValue(kind, out var rule)) return false;
-        if (language == BttLanguage.Off) return false;
+        if (!BttLanguageExtensions.AllLanguages.Contains(language)) return false;
+        if (kind == DetailKind.MYCTemporaryItem)
+        {
+            if (!TryGetMycActionId(id, language, out id)) return false;
+            rule = ActionRules[DetailKind.Action];
+        }
 
         var name = rule.Name(id, language);
         var description = rule.Description(id, language);
+        if ((name == null || description == null) && BilingualTooltipsPlugin.P.ActionTextStoreProvider.TryGet(rule.Source, id, language, out var fallback))
+        {
+            name ??= fallback.Name;
+            description ??= fallback.Description;
+        }
         if (string.IsNullOrWhiteSpace(name) && string.IsNullOrWhiteSpace(description)) return false;
 
-        text = new TooltipText(name, description);
+        text = new TooltipText(name ?? string.Empty, description ?? string.Empty);
         return true;
     }
 
     public static bool TryGetItemTooltip(ulong id, BttLanguage language, out TooltipText text)
     {
         text = default;
-        if (language == BttLanguage.Off || id > uint.MaxValue) return false;
-        if (!language.TryGetClientLanguage(out var clientLanguage)) return false;
-
+        if (!BttLanguageExtensions.AllLanguages.Contains(language) || id > uint.MaxValue) return false;
         var rawItemId = (uint)id;
-        var name = ItemUtil.GetItemName(rawItemId, includeIcon: false, clientLanguage).ExtractText();
-        // take care of event items
-        var description = ItemUtil.IsEventItem(rawItemId)
-            ? Read<EventItemHelp>(rawItemId, language, static row => row.Description)
-            : Read<Item>(ItemUtil.GetBaseId(rawItemId).ItemId, language, static row => row.Description);
+        // not ItemUtil.IsEventItem, it checks the local sheet and misses rows only in the package
+        var eventItem = rawItemId >= (uint)ItemKind.EventItem;
+        var itemId = eventItem ? rawItemId : ItemUtil.GetBaseId(rawItemId).ItemId;
+        // event items only have Name in en/de/fr, others use Singular (same as ItemUtil.GetItemName)
+        var hasName = eventItem
+            ? ClientGameTextReader.TryRead<EventItem>(
+                itemId,
+                language,
+                row => language is BttLanguage.English or BttLanguage.German or BttLanguage.French ? row.Name : row.Singular,
+                out var name)
+            : ClientGameTextReader.TryRead<Item>(itemId, language, static row => row.Name, out name);
+        var hasDescription = eventItem
+            ? ClientGameTextReader.TryRead<EventItemHelp>(itemId, language, static row => row.Description, out var description)
+            : ClientGameTextReader.TryRead<Item>(itemId, language, static row => row.Description, out description);
+        if ((!hasName || !hasDescription) && BilingualTooltipsPlugin.P.ItemTextStoreProvider.TryGet(itemId, language, out var fallback))
+        {
+            if (!hasName) name = fallback.Name ?? string.Empty;
+            if (!hasDescription) description = fallback.Description ?? string.Empty;
+        }
         if (string.IsNullOrWhiteSpace(name) && string.IsNullOrWhiteSpace(description)) return false;
 
         text = new TooltipText(name, description);
@@ -212,80 +228,53 @@ public static class GameTextResolver
     private static bool TryGetContentName(ContentType type, uint rowId, BttLanguage language, out string translation)
     {
         translation = string.Empty;
-        if (language == BttLanguage.Off) return false;
+        if (!BttLanguageExtensions.AllLanguages.Contains(language) || type is < ContentType.Duty or > ContentType.CosmicMission) return false;
 
-        translation = type switch
+        var name = type switch
         {
-            ContentType.Duty => Read<ContentFinderCondition>(rowId, language, static row => row.Name),
-            ContentType.Roulette => Read<ContentRoulette>(rowId, language, static row => row.Name),
-            ContentType.CosmicMission => Read<WKSMissionUnit>(rowId, language, static row => row.Name),
-            _ => string.Empty,
+            ContentType.Duty => ReadClientText<ContentFinderCondition>(rowId, language, static row => row.Name),
+            ContentType.Roulette => ReadClientText<ContentRoulette>(rowId, language, static row => row.Name),
+            ContentType.CosmicMission => ReadClientText<WKSMissionUnit>(rowId, language, static row => row.Name),
+            _ => null,
         };
-
+        if (name == null && BilingualTooltipsPlugin.P.ContentTextStoreProvider.TryGet(new ContentReference(type, rowId), language, out var fallback)) name = fallback;
+        translation = name ?? string.Empty;
         return !string.IsNullOrWhiteSpace(translation);
     }
 
-    // out-of-pattern source adapters
-    // --------------------------------
-    private static string ReadMycTemporaryItemAction(
-        uint rowId,
-        BttLanguage language,
-        Func<Lumina.Excel.Sheets.Action, ReadOnlySeString> read)
+    public static bool TryGetCurrentClientContentName(ContentReference reference, out string name)
     {
-        return language.TryGetClientLanguage(out var clientLanguage)
-            ? ReadMycTemporaryItemAction(rowId, clientLanguage, read)
-            : string.Empty;
+        name = string.Empty;
+        var available = reference.Type switch
+        {
+            ContentType.Duty => ClientGameTextReader.TryReadCurrent<ContentFinderCondition>(reference.RowId, static row => row.Name, out name),
+            ContentType.Roulette => ClientGameTextReader.TryReadCurrent<ContentRoulette>(reference.RowId, static row => row.Name, out name),
+            ContentType.CosmicMission => ClientGameTextReader.TryReadCurrent<WKSMissionUnit>(reference.RowId, static row => row.Name, out name),
+            _ => false,
+        };
+        return available && !string.IsNullOrWhiteSpace(name);
     }
 
-    private static string ReadMycTemporaryItemAction(
-        uint rowId,
-        ClientLanguage language,
-        Func<Lumina.Excel.Sheets.Action, ReadOnlySeString> read)
-    {
-        return !TryGetMycTemporaryItemActionId(rowId, language, out var actionId)
-            ? string.Empty
-            : Sheet<Lumina.Excel.Sheets.Action>(language).TryGetRow(actionId, out var action)
-                ? read(action).ExtractText()
-                : string.Empty;
-    }
+    private static string? ReadClientText<T>(uint rowId, BttLanguage language, Func<T, ReadOnlySeString> read)
+        where T : struct, IExcelRow<T> => ClientGameTextReader.TryRead(rowId, language, read, out var text) ? text : null;
 
-    private static string ReadMycTemporaryItemActionTransient(
-        uint rowId,
-        BttLanguage language,
-        Func<ActionTransient, ReadOnlySeString> read)
+    private static bool TryGetMycActionId(uint rowId, BttLanguage language, out uint actionId)
     {
-        return language.TryGetClientLanguage(out var clientLanguage)
-            ? ReadMycTemporaryItemActionTransient(rowId, clientLanguage, read)
-            : string.Empty;
-    }
-
-    private static string ReadMycTemporaryItemActionTransient(
-        uint rowId,
-        ClientLanguage language,
-        Func<ActionTransient, ReadOnlySeString> read)
-    {
-        return !TryGetMycTemporaryItemActionId(rowId, language, out var actionId)
-            ? string.Empty
-            : Sheet<ActionTransient>(language).TryGetRow(actionId, out var transient)
-                ? read(transient).ExtractText()
-                : string.Empty;
-    }
-
-    private static bool TryGetMycTemporaryItemActionId(uint rowId, ClientLanguage language, out uint actionId)
-    {
-        if (Sheet<MYCTemporaryItem>(language).TryGetRow(rowId, out var temporaryItem))
+        if (ClientGameTextReader.TryGetInvariantRow<MYCTemporaryItem>(rowId, out var temporaryItem))
         {
             actionId = temporaryItem.Action.RowId;
             return actionId != 0;
         }
 
-        if (Sheet<Lumina.Excel.Sheets.Action>(language).TryGetRow(rowId, out _))
+        var provider = BilingualTooltipsPlugin.P.ActionTextStoreProvider;
+        if (provider.TryGet(ActionTextKind.MycTemporaryItem, rowId, language, out var mapping))
         {
-            actionId = rowId;
-            return true;
+            actionId = mapping.MappedAction;
+            return actionId != 0;
         }
 
-        actionId = 0;
-        return false;
+        actionId = rowId;
+        return ClientGameTextReader.TryGetRow<Lumina.Excel.Sheets.Action>(rowId, language, out _)
+            || (provider.TryGet(ActionTextKind.Action, rowId, language, out var action) && action.Name != null);
     }
 }

@@ -41,7 +41,7 @@ public partial class ConfigWindow : Window, IDisposable
 
     public void Dispose()
     {
-        ClearGeneralShowcaseDialogueRequirement();
+        ClearGeneralShowcaseRequirement();
         GC.SuppressFinalize(this);
     }
 
@@ -54,12 +54,12 @@ public partial class ConfigWindow : Window, IDisposable
     public override void OnOpen()
     {
         _activeConfigTabName = null;
-        UpdateGeneralShowcaseDialogueRequirement();
+        UpdateGeneralShowcaseRequirement();
     }
 
     public override void OnClose()
     {
-        ClearGeneralShowcaseDialogueRequirement();
+        ClearGeneralShowcaseRequirement();
         _plugin.Config.Save();
     }
 
@@ -83,7 +83,7 @@ public partial class ConfigWindow : Window, IDisposable
 
     public override void Draw()
     {
-        UpdateGeneralShowcaseDialogueRequirement();
+        UpdateGeneralShowcaseRequirement();
         float padding = 0.8f;
         DrawConfigTabBar(
             $"###{Name}[ConfigTabs]",
@@ -112,7 +112,8 @@ public partial class ConfigWindow : Window, IDisposable
         string id,
         BttLanguage current,
         Action<BttLanguage> onChanged,
-        bool managed = false)
+        bool managed = false,
+        bool includePackageLanguages = false)
     {
         layout.BeginRow(label, Ui.ColourWhiteDim);
         ImGui.SetNextItemWidth(160);
@@ -125,7 +126,7 @@ public partial class ConfigWindow : Window, IDisposable
             onChanged(BttLanguage.Off);
         }
 
-        foreach (var language in BttLanguageExtensions.GameClientLanguages)
+        foreach (var language in includePackageLanguages ? BttLanguageExtensions.PackageLanguages : BttLanguageExtensions.GameClientLanguages)
         {
             if (ImGui.Selectable(language.DisplayName(), language == current) && language != current)
             {
@@ -165,6 +166,7 @@ public partial class ConfigWindow : Window, IDisposable
         if (string.Equals(_activeConfigTabName, tabName, StringComparison.Ordinal)) return;
 
         _activeConfigTabName = tabName;
+        if (tabName != GeneralTabName) ClearGeneralShowcaseRequirement();
         if (string.Equals(tabName, GeneralTabName, StringComparison.Ordinal))
         {
             RefreshGeneralShowcase(force: true);

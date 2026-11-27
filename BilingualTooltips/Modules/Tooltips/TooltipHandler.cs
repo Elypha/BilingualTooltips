@@ -1,4 +1,5 @@
 using BilingualTooltips.Modules.Lookup;
+using BilingualTooltips.Modules.GameText;
 using Dalamud.Game.Addon.Lifecycle;
 using Dalamud.Game.Gui;
 using Miosuke.UserActions;
@@ -161,27 +162,23 @@ public sealed class TooltipHandler
 
     private static string ResolveItemDisplayName(ulong itemId)
     {
-        var clientLanguage = BttLanguageExtensions.FromClientLanguage(Service.ClientState.ClientLanguage);
+        var clientLanguage = ClientGameTextReader.CurrentLanguage;
         if (GameTextResolver.TryGetItemTooltip(itemId, clientLanguage, out var clientText)
             && !string.IsNullOrWhiteSpace(clientText.Name))
             return clientText.Name;
 
-        return GameTextResolver.TryGetItemTooltip(itemId, BttLanguage.English, out var englishText)
-            && !string.IsNullOrWhiteSpace(englishText.Name)
-                ? englishText.Name
-                : "Item";
+        return BttLookupDisplay.DisplayId(BttLookupKey.Item(itemId));
     }
 
     private static string ResolveActionDisplayName(HoveredAction action)
     {
-        var clientLanguage = BttLanguageExtensions.FromClientLanguage(Service.ClientState.ClientLanguage);
+        var clientLanguage = ClientGameTextReader.CurrentLanguage;
         if (GameTextResolver.TryGetActionTooltip(action, clientLanguage, out var clientText)
             && !string.IsNullOrWhiteSpace(clientText.Name))
             return clientText.Name;
 
-        return GameTextResolver.TryGetActionTooltip(action, BttLanguage.English, out var englishText)
-            && !string.IsNullOrWhiteSpace(englishText.Name)
-                ? englishText.Name
-                : "Action";
+        return GameTextResolver.TryGetActionReference(action, out var reference)
+            ? BttLookupDisplay.DisplayId(BttLookupKey.Action(reference))
+            : "Action";
     }
 }

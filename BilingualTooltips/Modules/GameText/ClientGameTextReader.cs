@@ -1,0 +1,81 @@
+using System.Collections.Concurrent;
+using Lumina.Excel;
+using Lumina.Text.ReadOnly;
+using SheetLanguage = Lumina.Data.Language;
+
+namespace BilingualTooltips.Modules.GameText;
+
+internal static class ClientGameTextReader
+{
+    private static readonly ConcurrentDictionary<(Type RowType, SheetLanguage Language), Lazy<object?>> Sheets = [];
+
+    public static BttLanguage CurrentLanguage => GetSheet<Lumina.Excel.Sheets.Item>(SheetLanguage.None)?.Language switch
+    {
+        SheetLanguage.Japanese => BttLanguage.Japanese,
+        SheetLanguage.English => BttLanguage.English,
+        SheetLanguage.German => BttLanguage.German,
+        SheetLanguage.French => BttLanguage.French,
+        SheetLanguage.ChineseSimplified => BttLanguage.SimplifiedChinese,
+        SheetLanguage.TraditionalChinese => BttLanguage.TraditionalChinese,
+        SheetLanguage.Korean => BttLanguage.Korean,
+        _ => BttLanguage.Off,
+    };
+
+    public static bool TryRead<T>(uint rowId, BttLanguage language, Func<T, ReadOnlySeString> read, out string text)
+        where T : struct, IExcelRow<T>
+    {
+        text = string.Empty;
+        if (!TryGetRow<T>(rowId, language, out var row)) return false;
+        text = read(row).ExtractText();
+        return true;
+    }
+
+    public static bool TryGetRow<T>(uint rowId, BttLanguage language, out T row) where T : struct, IExcelRow<T>
+    {
+        row = default;
+        var requested = language switch
+        {
+            BttLanguage.Japanese => SheetLanguage.Japanese,
+            BttLanguage.English => SheetLanguage.English,
+            BttLanguage.German => SheetLanguage.German,
+            BttLanguage.French => SheetLanguage.French,
+            BttLanguage.SimplifiedChinese => SheetLanguage.ChineseSimplified,
+            BttLanguage.TraditionalChinese => SheetLanguage.TraditionalChinese,
+            BttLanguage.Korean => SheetLanguage.Korean,
+            _ => SheetLanguage.None,
+        };
+        if (requested == SheetLanguage.None) return false;
+        var sheet = GetSheet<T>(requested);
+        // lumina may fall back to the language-less sheet
+        return sheet?.Language == requested && sheet.TryGetRow(rowId, out row);
+    }
+
+    // the client's own language, ClientLanguage doesn't cover cn/tc/ko clients
+    public static bool TryReadCurrent<T>(uint rowId, Func<T, ReadOnlySeString> read, out string text) where T : struct, IExcelRow<T>
+    {
+        text = string.Empty;
+        if (GetSheet<T>(SheetLanguage.None) is not { } sheet || !sheet.TryGetRow(rowId, out var row)) return false;
+        text = read(row).ExtractText();
+        return true;
+    }
+
+    public static bool TryGetInvariantRow<T>(uint rowId, out T row) where T : struct, IExcelRow<T>
+    {
+        row = default;
+        return GetSheet<T>(SheetLanguage.None)?.TryGetRow(rowId, out row) == true;
+    }
+
+    private static ExcelSheet<T>? GetSheet<T>(SheetLanguage language) where T : struct, IExcelRow<T> =>
+        Sheets.GetOrAdd((typeof(T), language), static key => new Lazy<object?>(() =>
+        {
+            try
+            {
+                return Service.Data.Excel.GetSheet<T>(key.Language == SheetLanguage.None ? null : key.Language);
+            }
+            catch (Exception ex)
+            {
+                Service.Log.Debug(ex, $"[GameText] Client sheet unavailable: {typeof(T).Name}/{key.Language}");
+                return null;
+            }
+        })).Value as ExcelSheet<T>;
+}

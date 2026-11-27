@@ -1,4 +1,4 @@
-using BilingualTooltips.Modules.Dialogue;
+using BilingualTooltips.Modules.GameText;
 using BilingualTooltips.Modules.Lookup;
 using Miosuke.UiHelper;
 
@@ -10,11 +10,11 @@ public partial class ConfigWindow
     private BttLookupResolvedItem? _generalShowcaseItem;
     private BttLanguage? _generalShowcaseSecondaryLanguage;
     private float _generalShowcaseMeasuredHeight;
-    private int _generalShowcaseDialogueGeneration = -1;
+    private int _generalShowcaseGeneration = -1;
 
     private void RefreshGeneralShowcase(bool force = false)
     {
-        if (!_plugin.Config.LookupHistoryEnabled || !_plugin.Config.LookupHistoryShowcaseEnabled)
+        if (!IsOpen || _activeConfigTabName != GeneralTabName || !_plugin.Config.LookupHistoryEnabled || !_plugin.Config.LookupHistoryShowcaseEnabled)
         {
             ResetGeneralShowcase();
             return;
@@ -31,10 +31,9 @@ public partial class ConfigWindow
 
         var entry = entries[Random.Shared.Next(entries.Count)];
         _generalShowcaseDisplayName = entry.DisplayName;
+        _plugin.LookupResolver.SetRequirement(BttLookupResolver.ShowcaseConsumer, entry.Key.Kind);
+        _generalShowcaseGeneration = _plugin.LookupResolver.Generation(entry.Key.Kind);
         _generalShowcaseItem = _plugin.LookupResolver.Resolve(entry.Key);
-        _generalShowcaseDialogueGeneration = entry.Key.Kind == BttLookupKind.NpcDialogue
-            ? _plugin.DialogueStoreProvider.Generation
-            : -1;
         _generalShowcaseSecondaryLanguage = SelectGeneralShowcaseSecondaryLanguage(_generalShowcaseItem);
         _generalShowcaseMeasuredHeight = 0;
     }
@@ -50,7 +49,7 @@ public partial class ConfigWindow
 
         if (_generalShowcaseItem == null) return;
 
-        RefreshGeneralShowcaseDialogueItemIfChanged();
+        RefreshGeneralShowcaseItemIfChanged();
 
         const float paddingX = 10f;
         const float paddingY = 8f;
@@ -125,7 +124,7 @@ public partial class ConfigWindow
         ImGui.SameLine();
         var wrapX = MathF.Max(cursorX + indent + 120f, buttonX - style.ItemSpacing.X);
         ImGui.PushTextWrapPos(wrapX);
-        ImGui.TextUnformatted(_generalShowcaseDisplayName);
+        ImGui.TextUnformatted(BttLookupDisplay.TitleForDisplay(item, _generalShowcaseDisplayName));
         var id = BttLookupDisplay.DisplayId(item.Key);
         if (!string.IsNullOrWhiteSpace(id))
         {
@@ -154,7 +153,7 @@ public partial class ConfigWindow
 
     private IEnumerable<BttLookupResolvedLine> GeneralShowcaseLines(BttLookupResolvedItem item)
     {
-        var clientLanguage = BttLanguageExtensions.FromClientLanguage(Service.ClientState.ClientLanguage);
+        var clientLanguage = ClientGameTextReader.CurrentLanguage;
         var clientLine = item.Lines.FirstOrDefault(line => line.Language == clientLanguage);
         if (clientLine != null)
         {
@@ -175,7 +174,7 @@ public partial class ConfigWindow
 
     private static BttLanguage? SelectGeneralShowcaseSecondaryLanguage(BttLookupResolvedItem item)
     {
-        var clientLanguage = BttLanguageExtensions.FromClientLanguage(Service.ClientState.ClientLanguage);
+        var clientLanguage = ClientGameTextReader.CurrentLanguage;
         var candidates = item.Lines
             .Where(line => line.Language != clientLanguage
                 && line.Available
@@ -188,32 +187,30 @@ public partial class ConfigWindow
             : candidates[Random.Shared.Next(candidates.Length)];
     }
 
-    private void RefreshGeneralShowcaseDialogueItemIfChanged()
+    private void RefreshGeneralShowcaseItemIfChanged()
     {
         var item = _generalShowcaseItem;
-        if (item?.Key.Kind != BttLookupKind.NpcDialogue) return;
+        if (item == null) return;
 
-        var generation = _plugin.DialogueStoreProvider.Generation;
-        if (_generalShowcaseDialogueGeneration == generation) return;
+        var generation = _plugin.LookupResolver.Generation(item.Key.Kind);
+        if (_generalShowcaseGeneration == generation) return;
 
         _generalShowcaseItem = _plugin.LookupResolver.Resolve(item.Key);
-        _generalShowcaseDialogueGeneration = generation;
+        _generalShowcaseGeneration = generation;
         _generalShowcaseSecondaryLanguage = SelectGeneralShowcaseSecondaryLanguage(_generalShowcaseItem);
         _generalShowcaseMeasuredHeight = 0;
     }
 
-    private void UpdateGeneralShowcaseDialogueRequirement()
+    private void UpdateGeneralShowcaseRequirement()
     {
-        if (_plugin.Config is { LookupHistoryEnabled: true, LookupHistoryShowcaseEnabled: true }
-            && _plugin.LookupHistory.Entries.Any(static entry => entry.Key.Kind == BttLookupKind.NpcDialogue))
+        if (IsOpen && _activeConfigTabName == GeneralTabName
+            && _plugin.Config is { LookupHistoryEnabled: true, LookupHistoryShowcaseEnabled: true }
+            && _generalShowcaseItem is { } item)
         {
-            _plugin.DialogueStoreProvider.SetRequirement(
-                DialogueStoreProvider.GeneralShowcaseConsumer,
-                DialogueShardRequirement.ForLookupHistory());
+            _plugin.LookupResolver.SetRequirement(BttLookupResolver.ShowcaseConsumer, item.Key.Kind);
             return;
         }
-
-        ClearGeneralShowcaseDialogueRequirement();
+        ClearGeneralShowcaseRequirement();
     }
 
     private void ResetGeneralShowcase()
@@ -222,12 +219,12 @@ public partial class ConfigWindow
         _generalShowcaseItem = null;
         _generalShowcaseSecondaryLanguage = null;
         _generalShowcaseMeasuredHeight = 0;
-        _generalShowcaseDialogueGeneration = -1;
-        ClearGeneralShowcaseDialogueRequirement();
+        _generalShowcaseGeneration = -1;
+        ClearGeneralShowcaseRequirement();
     }
 
-    private void ClearGeneralShowcaseDialogueRequirement()
+    private void ClearGeneralShowcaseRequirement()
     {
-        _plugin.DialogueStoreProvider.ClearRequirement(DialogueStoreProvider.GeneralShowcaseConsumer);
+        _plugin.LookupResolver.ClearRequirement(BttLookupResolver.ShowcaseConsumer);
     }
 }

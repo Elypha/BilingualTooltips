@@ -16,6 +16,9 @@ internal static class DialoguePackageLayout
     public const string EntriesRole = "entries";
     public const string TemplateRole = "template";
     public const string MatchRole = "match";
+    public const string ItemsRole = "items";
+    public const string ActionsRole = "actions";
+    public const string ContentsRole = "contents";
     public const int InstalledCompressionLevel = 1;
     public const long MaxVersionManifestBytes = 1L * 1024 * 1024;
     public const long MaxPackageManifestBytes = 1L * 1024 * 1024;
@@ -56,6 +59,9 @@ internal static class DialoguePackageLayout
                 MatchRole,
                 language,
                 $"dialogue/match/{language}.bttbin{suffix}");
+            yield return new DialoguePackageShardFile(ItemsRole, language, $"items/{language}.bttbin{suffix}");
+            yield return new DialoguePackageShardFile(ActionsRole, language, $"actions/{language}.bttbin{suffix}");
+            yield return new DialoguePackageShardFile(ContentsRole, language, $"contents/{language}.bttbin{suffix}");
         }
     }
 

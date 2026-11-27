@@ -6,8 +6,6 @@ namespace BilingualTooltips.Modules.Dialogue;
 public sealed class DialogueStoreProvider : IDisposable
 {
     public const string TalkRuntimeConsumer = "talk-runtime";
-    public const string LookupHistoryConsumer = "lookup-history";
-    public const string GeneralShowcaseConsumer = "general-showcase";
 
     private readonly BilingualTooltipsPlugin _plugin;
     private readonly Lock _lock = new();

@@ -20,6 +20,7 @@ public sealed class BttLookupHistoryStore
     private readonly string _path;
     private readonly List<BttLookupHistoryEntry> _entries = [];
     private bool _dirty;
+    private bool _saveFailed;
     private DateTimeOffset _saveDueAt;
 
     public BttLookupHistoryStore()
@@ -188,10 +189,12 @@ public sealed class BttLookupHistoryStore
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_path) ?? "");
             File.WriteAllText(_path, JsonSerializer.Serialize(_entries, JsonOptions));
+            _saveFailed = false;
         }
         catch (Exception ex)
         {
-            Service.Log.Warning(ex, "[LookupHistory] Failed to save lookup history");
+            if (!_saveFailed) Service.Log.Warning(ex, "[LookupHistory] Failed to save lookup history");
+            _saveFailed = true;
         }
     }
 }

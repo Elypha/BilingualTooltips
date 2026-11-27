@@ -25,7 +25,8 @@ public partial class ConfigWindow
         var updateAvailable = IsDialoguePackageUpdateAvailable(packageInfo, remoteInfo);
 
         ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.4f * padding * ImGui.GetTextLineHeight()));
-        ImGui.TextColored(Ui.ColourCyan, "Dialogue data");
+        ImGui.TextColored(Ui.ColourCyan, "Resource package");
+        ImGuiComponents.HelpMarker("Used by NPC dialogue, tooltips, duty names and Cosmic Exploration mission names. Tooltips and names still use it when NPC dialogue is off.");
         ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.2f * ImGui.GetTextLineHeight()));
         DrawDialogueDataPanel(suffix, handler, packageInfo, remoteInfo, updateAvailable);
         DrawDialogueResourceAdvanced(suffix, handler, packageInfo, remoteInfo, busy);
@@ -467,7 +468,7 @@ public partial class ConfigWindow
             return ("Attention needed", handler.PackageFailureMessage, ImGuiColors.DalamudRed);
 
         if (packageInfo == null)
-            return ("Not installed", "Download dialogue data before enabling NPC dialogue translation.",
+            return ("Not installed", "Install the resource package for NPC dialogue and game text missing from your client.",
                 Ui.ColourYellow);
 
         if (updateAvailable && remoteInfo != null)
@@ -479,11 +480,11 @@ public partial class ConfigWindow
         }
 
         if (!handler.IsStoreLoaded)
-            return ("Installed", "Dialogue data is installed but not loaded.", Ui.ColourWhiteDim);
+            return ("Installed", "Resource package installed. NPC dialogue data is not loaded.", Ui.ColourWhiteDim);
 
         return remoteInfo == null
-            ? ("Ready", "Dialogue data is loaded. Check for updates to compare with the latest package.", Ui.ColourCyan)
-            : ("Ready", "Dialogue data is loaded and up to date.", Ui.ColourCyan);
+            ? ("Ready", "NPC dialogue data is loaded. Check for updates to see if there's a newer package.", Ui.ColourCyan)
+            : ("Ready", "Up to date. NPC dialogue data is loaded.", Ui.ColourCyan);
     }
 
     private static void DrawFixedActionButton(string label, Vector2 size, bool enabled, Action action)
@@ -612,7 +613,7 @@ public partial class ConfigWindow
                 handler.CheckForPackageUpdate();
             });
         ImGuiComponents.HelpMarker(
-            "Applies package source changes. Active dialogue views may reload data, and the selected source is checked for updates.");
+            "Applies the package source. Features in use reload their data and the new source is checked for updates.");
 
         ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.7f * ImGui.GetTextLineHeight()));
         ImGui.TextColored(Ui.ColourCyan, "Maintenance");

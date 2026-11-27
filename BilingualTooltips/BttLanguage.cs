@@ -1,4 +1,4 @@
-using ClientLanguage = Dalamud.Game.ClientLanguage;
+using BilingualTooltips.Modules.GameText;
 
 namespace BilingualTooltips;
 
@@ -50,40 +50,7 @@ public static class BttLanguageExtensions
     public static BttLanguage ResolveInput(this BttLanguage language) =>
         language != BttLanguage.Auto
             ? language
-            : FromClientLanguage(Service.ClientState.ClientLanguage);
-
-    public static BttLanguage FromClientLanguage(ClientLanguage language) => language switch
-    {
-        ClientLanguage.Japanese => BttLanguage.Japanese,
-        ClientLanguage.English => BttLanguage.English,
-        ClientLanguage.German => BttLanguage.German,
-        ClientLanguage.French => BttLanguage.French,
-        _ => BttLanguage.Japanese,
-    };
-
-    public static bool IsGameClientSupported(this BttLanguage language) => GameClientLanguages.Contains(language);
-
-    public static bool TryGetClientLanguage(this BttLanguage language, out ClientLanguage clientLanguage)
-    {
-        switch (language)
-        {
-            case BttLanguage.Japanese:
-                clientLanguage = ClientLanguage.Japanese;
-                return true;
-            case BttLanguage.English:
-                clientLanguage = ClientLanguage.English;
-                return true;
-            case BttLanguage.German:
-                clientLanguage = ClientLanguage.German;
-                return true;
-            case BttLanguage.French:
-                clientLanguage = ClientLanguage.French;
-                return true;
-            default:
-                clientLanguage = default;
-                return false;
-        }
-    }
+            : ClientGameTextReader.CurrentLanguage;
 
     public static string ToPackageCode(this BttLanguage language) => language switch
     {

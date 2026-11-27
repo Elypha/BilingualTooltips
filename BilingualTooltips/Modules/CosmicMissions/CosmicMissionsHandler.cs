@@ -101,8 +101,7 @@ public unsafe class CosmicMissionsHandler
 
     private static string ResolveCurrentClientMissionName(GameTextResolver.ContentReference reference, string fallback)
     {
-        var language = BttLanguageExtensions.FromClientLanguage(Service.ClientState.ClientLanguage);
-        if (GameTextResolver.TryGetContentName(reference, language, out var clientName)
+        if (GameTextResolver.TryGetCurrentClientContentName(reference, out var clientName)
             && !string.IsNullOrWhiteSpace(clientName))
         {
             return clientName.Trim();

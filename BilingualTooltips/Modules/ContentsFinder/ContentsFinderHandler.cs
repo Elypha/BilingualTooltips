@@ -123,9 +123,8 @@ public unsafe partial class ContentsFinderHandler
     }
 
     private static string ResolveCurrentClientContentName(GameTextResolver.ContentReference reference) =>
-        GameTextResolver.TryGetContentName(
+        GameTextResolver.TryGetCurrentClientContentName(
             reference,
-            BttLanguageExtensions.FromClientLanguage(Service.ClientState.ClientLanguage),
             out var displayName)
             ? displayName
             : BttLookupDisplay.DisplayId(BttLookupKey.Content(reference));

@@ -16,12 +16,12 @@ public static class BttLookupDisplay
     public const string InvalidContentKeyMessage = "Invalid or unknown content key.";
     public const string InvalidNpcDialogueKeyMessage = "Invalid dialogue key.";
 
-    public const string GameTextSourceUnavailableMessage = "Game text source is not available yet.";
-    public const string GameUiTextSourceUnavailableMessage = "Game UI text source is not available yet.";
+    public const string GameTextDataLoadingMessage = "Resource data is loading.";
+    public const string NoGameTextPackageMessage = "No text available. No resource package is installed.";
+    public const string GameTextDataFailedMessage = "Resource data could not be loaded.";
     public const string DialogueDataLoadingMessage = "Dialogue data is loading.";
     public const string NoDialoguePackageInstalledMessage = "No dialogue package is installed.";
     public const string NoTextInLanguageMessage = "No text in this language.";
-    public const string NoContentTextInLanguageMessage = "No content text in this language.";
     public const string FailedToReadLanguageMessage = "Failed to read this language.";
 
     public static string DisplayId(BttLookupKey key) => key.Kind switch
@@ -75,9 +75,10 @@ public static class BttLookupDisplay
         _ => DisplayId(key),
     };
 
-    public static string BestTitle(IReadOnlyList<BttLookupResolvedLine> lines, string fallback)
+    public static string BestTitle(IReadOnlyList<BttLookupResolvedLine> lines, string fallback, BttLanguage preferredLanguage = BttLanguage.Off)
     {
-        var line = lines.FirstOrDefault(static line => line.Available && !string.IsNullOrWhiteSpace(line.Text));
+        var line = lines.FirstOrDefault(line => line.Language == preferredLanguage && line.Available && !string.IsNullOrWhiteSpace(line.Text))
+            ?? lines.FirstOrDefault(static line => line.Available && !string.IsNullOrWhiteSpace(line.Text));
         return line == null
             ? fallback
             : line.Text
@@ -85,6 +86,11 @@ public static class BttLookupDisplay
                 .Split('\n', 2)[0]
                 .Trim();
     }
+
+    public static string TitleForDisplay(BttLookupResolvedItem item, string storedTitle) =>
+        item.Key.Kind != BttLookupKind.NpcDialogue && item.Lines.Any(static line => line.Available)
+            ? item.Title
+            : string.IsNullOrWhiteSpace(storedTitle) ? item.Title : storedTitle;
 
     public static string JoinNameAndDescription(string name, string description)
     {

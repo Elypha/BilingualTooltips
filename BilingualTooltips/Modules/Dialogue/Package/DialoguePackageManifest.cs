@@ -5,7 +5,7 @@ namespace BilingualTooltips.Modules.Dialogue.Package;
 internal sealed class DialoguePackageManifest
 {
     public const string ExpectedFormat = "btt-package";
-    public const int ExpectedFormatVersion = 1;
+    public const int ExpectedFormatVersion = 2;
 
     public string Format { get; set; } = "";
     public int FormatVersion { get; set; }
@@ -43,12 +43,21 @@ internal sealed class DialoguePackageManifest
 internal sealed class DialoguePackageComponentsManifest
 {
     public DialoguePackageDialogueComponentManifest Dialogue { get; set; } = null!;
+    public DialoguePackageItemsComponentManifest Items { get; set; } = null!;
+    public DialoguePackageActionsComponentManifest Actions { get; set; } = null!;
+    public DialoguePackageContentsComponentManifest Contents { get; set; } = null!;
 
     public void Validate()
     {
         if (Dialogue == null)
             throw new InvalidOperationException("Dialogue package dialogue component is missing.");
         Dialogue.Validate();
+        if (Items == null)
+            throw new InvalidOperationException("Resource package item component is missing.");
+        if (Actions == null)
+            throw new InvalidOperationException("Resource package action component is missing.");
+        if (Contents == null)
+            throw new InvalidOperationException("Resource package content name component is missing.");
     }
 }
 
@@ -58,3 +67,7 @@ internal sealed class DialoguePackageDialogueComponentManifest
     {
     }
 }
+
+internal sealed class DialoguePackageItemsComponentManifest;
+internal sealed class DialoguePackageActionsComponentManifest;
+internal sealed class DialoguePackageContentsComponentManifest;

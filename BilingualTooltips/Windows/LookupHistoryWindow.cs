@@ -1,5 +1,4 @@
 using System.Globalization;
-using BilingualTooltips.Modules.Dialogue;
 using BilingualTooltips.Modules.Lookup;
 using Miosuke.UiHelper;
 
@@ -12,7 +11,7 @@ public sealed class LookupHistoryWindow : Window, IDisposable
     private BttLookupKey? _selectedKey;
     private BttLookupKey? _resolvedKey;
     private BttLookupResolvedItem? _resolvedItem;
-    private int _resolvedDialogueGeneration = -1;
+    private int _resolvedGeneration = -1;
     private bool _copyMode;
 
     public LookupHistoryWindow(BilingualTooltipsPlugin plugin) : base("Lookup History")
@@ -24,7 +23,7 @@ public sealed class LookupHistoryWindow : Window, IDisposable
 
     public void Dispose()
     {
-        ClearDialogueRequirement();
+        ClearDataRequirement();
     }
 
     public void OnHotkeyTriggered()
@@ -34,30 +33,31 @@ public sealed class LookupHistoryWindow : Window, IDisposable
         IsOpen = !IsOpen;
         if (IsOpen)
         {
-            UpdateDialogueRequirement();
+            UpdateDataRequirement();
             RefreshSelected();
         }
         else
         {
-            ClearDialogueRequirement();
+            ClearDataRequirement();
         }
     }
 
     public override void OnOpen()
     {
         EnsureSelectedEntry();
-        UpdateDialogueRequirement();
+        UpdateDataRequirement();
         RefreshSelected();
     }
 
     public override void OnClose()
     {
-        ClearDialogueRequirement();
+        ClearDataRequirement();
     }
 
     public override void Draw()
     {
-        UpdateDialogueRequirement();
+        EnsureSelectedEntry();
+        UpdateDataRequirement();
         DrawToolbar();
         ImGui.Separator();
 
@@ -83,7 +83,7 @@ public sealed class LookupHistoryWindow : Window, IDisposable
     {
         if (ImGui.Button("Refresh"))
         {
-            UpdateDialogueRequirement();
+            UpdateDataRequirement();
             RefreshSelected();
         }
 
@@ -97,8 +97,8 @@ public sealed class LookupHistoryWindow : Window, IDisposable
             _selectedKey = null;
             _resolvedKey = null;
             _resolvedItem = null;
-            _resolvedDialogueGeneration = -1;
-            ClearDialogueRequirement();
+            _resolvedGeneration = -1;
+            ClearDataRequirement();
         }
 
         ImGui.SameLine();
@@ -185,15 +185,7 @@ public sealed class LookupHistoryWindow : Window, IDisposable
             return;
         }
 
-        if (_resolvedItem == null || _resolvedKey != _selectedKey)
-        {
-            RefreshSelected();
-        }
-        else if (_selectedKey.Kind == BttLookupKind.NpcDialogue
-                 && _resolvedDialogueGeneration != _plugin.DialogueStoreProvider.Generation)
-        {
-            RefreshSelected();
-        }
+        RefreshSelectedIfChanged();
 
         if (_resolvedItem == null)
         {
@@ -237,7 +229,7 @@ public sealed class LookupHistoryWindow : Window, IDisposable
 
     private void DrawSelectedHeader(BttLookupResolvedItem item, BttLookupHistoryEntry entry)
     {
-        var displayName = entry.DisplayName;
+        var displayName = BttLookupDisplay.TitleForDisplay(item, entry.DisplayName);
         var timeText = entry.LastSeenAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
 
         var startY = ImGui.GetCursorPosY();
@@ -295,38 +287,40 @@ public sealed class LookupHistoryWindow : Window, IDisposable
 
     private void RefreshSelected()
     {
+        UpdateDataRequirement();
         if (_selectedKey == null)
         {
             _resolvedKey = null;
             _resolvedItem = null;
-            _resolvedDialogueGeneration = -1;
+            _resolvedGeneration = -1;
             return;
         }
 
+        _resolvedGeneration = _plugin.LookupResolver.Generation(_selectedKey.Kind);
         _resolvedItem = _plugin.LookupResolver.Resolve(_selectedKey);
         _resolvedKey = _selectedKey;
-        _resolvedDialogueGeneration = _selectedKey.Kind == BttLookupKind.NpcDialogue
-            ? _plugin.DialogueStoreProvider.Generation
-            : -1;
     }
 
-    private void UpdateDialogueRequirement()
+    private void RefreshSelectedIfChanged()
     {
-        if (_plugin.LookupHistory.Entries.Any(static entry => entry.Key.Kind == BttLookupKind.NpcDialogue))
+        if (_selectedKey == null) return;
+        if (_resolvedItem == null
+            || _resolvedKey != _selectedKey
+            || _resolvedGeneration != _plugin.LookupResolver.Generation(_selectedKey.Kind))
+            RefreshSelected();
+    }
+
+    private void UpdateDataRequirement()
+    {
+        if (IsOpen && _selectedKey != null)
         {
-            _plugin.DialogueStoreProvider.SetRequirement(
-                DialogueStoreProvider.LookupHistoryConsumer,
-                DialogueShardRequirement.ForLookupHistory());
+            _plugin.LookupResolver.SetRequirement(BttLookupResolver.HistoryConsumer, _selectedKey.Kind);
             return;
         }
-
-        ClearDialogueRequirement();
+        ClearDataRequirement();
     }
 
-    private void ClearDialogueRequirement()
-    {
-        _plugin.DialogueStoreProvider.ClearRequirement(DialogueStoreProvider.LookupHistoryConsumer);
-    }
+    private void ClearDataRequirement() => _plugin.LookupResolver.ClearRequirement(BttLookupResolver.HistoryConsumer);
 
     private static string BuildCopyText(BttLookupResolvedItem item)
     {

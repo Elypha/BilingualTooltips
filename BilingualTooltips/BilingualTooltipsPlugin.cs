@@ -5,6 +5,9 @@ using BilingualTooltips.Configuration;
 using BilingualTooltips.Modules;
 using BilingualTooltips.Modules.Dialogue;
 using BilingualTooltips.Modules.Lookup;
+using BilingualTooltips.Modules.Items;
+using BilingualTooltips.Modules.Actions;
+using BilingualTooltips.Modules.GameText;
 using BilingualTooltips.Windows;
 using Dalamud.Game.ClientState.Keys;
 using Dalamud.Game.Command;
@@ -36,6 +39,9 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
     public ContentsFinderHandler ContentsHandler { get; set; }
     public CosmicMissionsHandler CosmicMissionsHandler { get; set; }
     public DialogueStoreProvider DialogueStoreProvider { get; set; }
+    public ItemTextStoreProvider ItemTextStoreProvider { get; set; }
+    public ActionTextStoreProvider ActionTextStoreProvider { get; set; }
+    public ContentTextStoreProvider ContentTextStoreProvider { get; set; }
     public DialogueHandler DialogueHandler { get; set; }
     public BttLookupHistoryStore LookupHistory { get; set; }
     public BttLookupResolver LookupResolver { get; set; }
@@ -77,6 +83,12 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
 
         // module startup
         // --------------------------------
+        ItemTextStoreProvider = new ItemTextStoreProvider(this);
+        ItemTextStoreProvider.UpdateLanguages();
+        ActionTextStoreProvider = new ActionTextStoreProvider(this);
+        ActionTextStoreProvider.UpdateLanguages();
+        ContentTextStoreProvider = new ContentTextStoreProvider(this);
+        ContentTextStoreProvider.UpdateLanguages();
         TooltipHandler = new TooltipHandler(this);
         TooltipHandler.StartHook();
         ContentsHandler = new ContentsFinderHandler(this);
@@ -130,6 +142,9 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
         DialogueTranslationWindow.Dispose();
         LookupHistory.Flush();
         DialogueStoreProvider.Dispose();
+        ItemTextStoreProvider.Dispose();
+        ActionTextStoreProvider.Dispose();
+        ContentTextStoreProvider.Dispose();
 
         // event handlers
         Service.PluginInterface.UiBuilder.Draw -= DrawUI;

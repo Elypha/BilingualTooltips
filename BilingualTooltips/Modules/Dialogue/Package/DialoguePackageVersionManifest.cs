@@ -5,7 +5,7 @@ namespace BilingualTooltips.Modules.Dialogue.Package;
 internal sealed class DialoguePackageVersionManifest
 {
     public const string ExpectedFormat = "btt-version";
-    public const int ExpectedFormatVersion = 1;
+    public const int ExpectedFormatVersion = 2;
 
     public string Format { get; set; } = "";
     public int FormatVersion { get; set; }

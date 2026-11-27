@@ -20,6 +20,10 @@ public sealed class DialogueHandler : IDisposable
 
     private readonly Lock _operationLock = new();
     private readonly Lock _updateCheckLock = new();
+    private readonly Lock _packageInfoLock = new();
+    private DialoguePackageInfo? _activePackageInfo;
+    private string? _activePackageInfoPath;
+    private bool _packageInfoRead;
 
     private volatile DialogueTranslationState _state = new();
     private volatile string _dataStatus = "Not loaded";
@@ -85,7 +89,25 @@ public sealed class DialogueHandler : IDisposable
 
     public bool CanChangeTalkDialogueEnabled => !IsDataOperationRunning;
     public DialoguePackageUpdateProgress PackageUpdateProgress => _packageUpdater.Progress;
-    public DialoguePackageInfo? ActivePackageInfo => DialogueStore.TryReadPackageInfo(_plugin.Config.TalkDialogueDataPath);
+    public DialoguePackageInfo? ActivePackageInfo
+    {
+        get
+        {
+            lock (_packageInfoLock)
+            {
+                var path = _plugin.Config.TalkDialogueDataPath;
+                if (!_packageInfoRead || !string.Equals(path, _activePackageInfoPath, StringComparison.Ordinal))
+                {
+                    // the settings window reads this every frame, so cache missing packages too
+                    _activePackageInfo = DialogueStore.TryReadPackageInfo(path);
+                    _activePackageInfoPath = path;
+                    _packageInfoRead = true;
+                }
+
+                return _activePackageInfo;
+            }
+        }
+    }
     public DialogueRemotePackageInfo? RemotePackageInfo => _remotePackageInfo;
     public string ActivePackageManifestPath => DialoguePaths.UserActivePackageManifestPath;
 
@@ -215,6 +237,10 @@ public sealed class DialogueHandler : IDisposable
 
     public void ReloadStore()
     {
+        InvalidatePackageInfo();
+        _plugin.ItemTextStoreProvider.Invalidate();
+        _plugin.ActionTextStoreProvider.Invalidate();
+        _plugin.ContentTextStoreProvider.Invalidate();
         _plugin.DialogueStoreProvider.Invalidate();
         if (_plugin.Config.TalkDialogueEnabled)
         {
@@ -252,6 +278,14 @@ public sealed class DialogueHandler : IDisposable
 
     // package resources
     // --------------------------------
+    private void InvalidatePackageInfo()
+    {
+        lock (_packageInfoLock)
+        {
+            _packageInfoRead = false;
+        }
+    }
+
     public void ResetDataOperation()
     {
         lock (_operationLock)
@@ -287,9 +321,13 @@ public sealed class DialogueHandler : IDisposable
             _packageFailureMessage = "";
             _dataStatus = "Downloading package";
             var result = await _packageUpdater.DownloadToActivePackageAsync(versionManifestUrl, cancellationToken);
+            InvalidatePackageInfo();
             Service.Log.Info($"[DialogueHandler] {result}");
             _packageUpdateStatus = result;
             _plugin.DialogueStoreProvider.Invalidate();
+            _plugin.ItemTextStoreProvider.Invalidate();
+            _plugin.ActionTextStoreProvider.Invalidate();
+            _plugin.ContentTextStoreProvider.Invalidate();
 
             if (_plugin.Config.TalkDialogueEnabled)
                 SetTalkRequirement();
@@ -315,6 +353,7 @@ public sealed class DialogueHandler : IDisposable
             if (_updateCheckTask is { IsCompleted: false })
                 return;
 
+            InvalidatePackageInfo();
             _updateCheckTask = Task.Run(CheckForPackageUpdateCore);
         }
     }
