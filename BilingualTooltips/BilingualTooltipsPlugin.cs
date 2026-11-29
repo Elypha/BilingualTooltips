@@ -152,6 +152,7 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
         Service.PluginInterface.UiBuilder.OpenMainUi -= DrawMainUI;
         Service.Framework.Update -= OnFrameUpdate;
 
+        Data.TranslationFonts.Dispose();
         MiosukeHelper.Dispose();
     }
 

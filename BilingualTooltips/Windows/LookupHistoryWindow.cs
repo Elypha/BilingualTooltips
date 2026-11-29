@@ -1,3 +1,4 @@
+using BilingualTooltips.Assets;
 using System.Globalization;
 using BilingualTooltips.Modules.Lookup;
 using Miosuke.UiHelper;
@@ -127,6 +128,7 @@ public sealed class LookupHistoryWindow : Window, IDisposable
 
     private void DrawHistoryEntry(BttLookupHistoryEntry entry)
     {
+        using var font = Data.TranslatedUiFont.Push();
         var selected = entry.Key == _selectedKey;
         var displayName = entry.DisplayName;
         var displayId = BttLookupDisplay.DisplayId(entry.Key);
@@ -229,6 +231,7 @@ public sealed class LookupHistoryWindow : Window, IDisposable
 
     private void DrawSelectedHeader(BttLookupResolvedItem item, BttLookupHistoryEntry entry)
     {
+        using var font = Data.TranslatedUiFont.Push();
         var displayName = BttLookupDisplay.TitleForDisplay(item, entry.DisplayName);
         var timeText = entry.LastSeenAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
 

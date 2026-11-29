@@ -48,16 +48,20 @@ sealed unsafe class TooltipDetailController
         _pendingUpdate = null;
 
         var addon = (AtkUnitBase*)args.Addon.Address;
-        _mutation.Release(addon);
+        TooltipDetailContent? content = null;
+        try
+        {
+            if (addon != null && addon->IsVisible && _shouldShowTranslations())
+                content = _resolveContent();
+        }
+        finally
+        {
+            _mutation.ReleaseDescription(addon, clearCache: string.IsNullOrEmpty(content?.Description));
+            _mutation.ReleaseName(addon, clearCache: string.IsNullOrEmpty(content?.Name));
+        }
 
-        if (addon == null
-            || !addon->IsVisible
-            || !_shouldShowTranslations()) return;
-
-        var content = _resolveContent();
-        if (content is not { IsEmpty: false } resolvedContent) return;
-
-        _pendingUpdate = new TooltipUpdateTransaction((nint)addon, resolvedContent);
+        if (content is { IsEmpty: false } resolvedContent)
+            _pendingUpdate = new TooltipUpdateTransaction((nint)addon, resolvedContent);
     }
 
     public void PostRequestedUpdateHandler(AddonEvent type, AddonArgs args)

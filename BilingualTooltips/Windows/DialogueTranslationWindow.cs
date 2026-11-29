@@ -219,6 +219,7 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
 
     private static void DrawSpeakerLabel(string speakerName, Vector2 panelMin)
     {
+        using var font = Data.TranslatedUiFont.Push();
         if (speakerName.Length == 0) return;
 
         var drawList = ImGui.GetWindowDrawList();
@@ -327,6 +328,7 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
         if (string.IsNullOrWhiteSpace(text)) return;
 
         SetContentColumn(layout);
+        using (Data.TranslatedUiFont.Push())
         using (ImRaii.PushColor(ImGuiCol.Text, textColour))
         using (new TextWrapScope(layout.WrapLocalX))
         {

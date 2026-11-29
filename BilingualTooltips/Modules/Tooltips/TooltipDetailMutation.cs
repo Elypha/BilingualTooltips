@@ -1,5 +1,4 @@
-using Dalamud.Game.Text.SeStringHandling;
-using Dalamud.Game.Text.SeStringHandling.Payloads;
+using BilingualTooltips.Modules.Fonts;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Miosuke.GameUi;
 
@@ -7,38 +6,32 @@ namespace BilingualTooltips.Modules;
 
 sealed unsafe class TooltipDetailMutation
 {
-    private const ushort NameMeasurementWidth = 1024;
     private const float DescriptionCaptureScreenYTolerance = 0.5f;
 
     private readonly TooltipDetailAddonContract _addonContract;
     private NameLayoutSnapshot? _nameLayoutSnapshot;
     private DescriptionLayoutSnapshot? _descriptionLayoutSnapshot;
+    private readonly NativeTranslationSlot _name = new();
+    private readonly NativeTranslationSlot _description = new();
 
     public TooltipDetailMutation(TooltipDetailAddonContract addonContract)
     {
         _addonContract = addonContract;
     }
 
-    public void Release(AtkUnitBase* addon)
+    public void Release(AtkUnitBase* addon, bool clearCache = true)
     {
-        ReleaseDescription(addon);
-        ReleaseName(addon);
+        ReleaseDescription(addon, clearCache);
+        ReleaseName(addon, clearCache);
     }
 
-    public void ReleaseName(AtkUnitBase* addon)
+    public void ReleaseName(AtkUnitBase* addon, bool clearCache = true)
     {
+        _name.Release(addon, _addonContract.PluginNameTranslationNodeId, clearCache);
         if (addon == null)
         {
             _nameLayoutSnapshot = null;
             return;
-        }
-
-        var translationNode = AddonNodes.FindTextNodeInNodeList(addon, _addonContract.PluginNameTranslationNodeId);
-        if (translationNode != null)
-        {
-            if (translationNode->AtkResNode.IsVisible()) translationNode->AtkResNode.ToggleVisibility(false);
-
-            AddonNodes.DestroyLinkedTextNode(addon, translationNode);
         }
 
         if (_nameLayoutSnapshot is { } snapshot && snapshot.AddonAddress == (nint)addon)
@@ -51,8 +44,9 @@ sealed unsafe class TooltipDetailMutation
         _nameLayoutSnapshot = null;
     }
 
-    public void ReleaseDescription(AtkUnitBase* addon)
+    public void ReleaseDescription(AtkUnitBase* addon, bool clearCache = true)
     {
+        _description.Release(addon, _addonContract.PluginDescriptionTranslationNodeId, clearCache);
         if (addon == null)
         {
             _descriptionLayoutSnapshot = null;
@@ -71,13 +65,6 @@ sealed unsafe class TooltipDetailMutation
 
             AddonNodes.DestroyLinkedNode(addon, dividerNode);
         }
-
-        var translationNode = AddonNodes.FindTextNodeInNodeList(addon, _addonContract.PluginDescriptionTranslationNodeId);
-        if (translationNode == null) return;
-
-        if (translationNode->AtkResNode.IsVisible()) translationNode->AtkResNode.ToggleVisibility(false);
-
-        AddonNodes.DestroyLinkedTextNode(addon, translationNode);
     }
 
     public void ApplyName(
@@ -98,33 +85,19 @@ sealed unsafe class TooltipDetailMutation
             _nameLayoutSnapshot = new NameLayoutSnapshot((nint)addon, nativeNameNode->AtkResNode.Y);
         }
 
-        var translationNode = AddonNodes.CreateTextNodeFromSourceBefore(
+        var translationNode = _name.Create(
             addon,
             nativeNameNode,
-            (AtkResNode*)nativeNameNode,
             _addonContract.PluginNameTranslationNodeId,
-            updateDrawNodeList: false);
-        if (translationNode == null) return;
-
-        translationNode->AtkResNode.SetScaleX(1f);
-        translationNode->SetWidth(NameMeasurementWidth);
-        SetColouredText(translationNode, translation, colourKey);
-        translationNode->ResizeNodeForCurrentText();
-
-        if (maxLineWidth > 0f)
-        {
-            var widthRatio = translationNode->AtkResNode.Width / maxLineWidth;
-            if (widthRatio > 1f)
-            {
-                translationNode->AtkResNode.SetScaleX(translationNode->AtkResNode.ScaleX / widthRatio);
-                translationNode->SetWidth((ushort)maxLineWidth);
-            }
-        }
+            translation,
+            colourKey,
+            maxWidth: maxLineWidth);
+        if (translationNode.Node == null) return;
 
         var nativeY = _nameLayoutSnapshot.NativeNameY;
-        translationNode->AtkResNode.SetPositionFloat(nativeNameNode->AtkResNode.X, nativeY + translationOffset);
+        translationNode.SetPosition(nativeNameNode->AtkResNode.X, nativeY + translationOffset);
         nativeNameNode->AtkResNode.SetPositionFloat(nativeNameNode->AtkResNode.X, nativeY + nativeOffset);
-        translationNode->AtkResNode.ToggleVisibility(true);
+        translationNode.Node->ToggleVisibility(true);
         AddonNodes.UpdateDrawNodeList(addon);
     }
 
@@ -146,15 +119,16 @@ sealed unsafe class TooltipDetailMutation
         if (dividerSourceNode == null) return;
 
         var snapshot = CaptureDescriptionLayout(addon, descriptionNode, dividerSourceNode);
-        var translationNode = AddonNodes.CreateTextNodeFromSourceBefore(
+        var translationNode = _description.Create(
             addon,
             descriptionNode,
-            (AtkResNode*)descriptionNode,
             _addonContract.PluginDescriptionTranslationNodeId,
-            descriptionNode->LineSpacing,
+            translation,
+            colourKey,
             descriptionNode->FontSize,
-            updateDrawNodeList: false);
-        if (translationNode == null) return;
+            descriptionNode->LineSpacing,
+            wrapWidth: descriptionNode->AtkResNode.Width);
+        if (translationNode.Node == null) return;
 
         var dividerNode = CreateTooltipDividerNode(
             addon,
@@ -164,20 +138,15 @@ sealed unsafe class TooltipDetailMutation
             updateDrawNodeList: false);
         if (dividerNode == null)
         {
-            AddonNodes.DestroyLinkedTextNode(addon, translationNode);
+            _description.Release(addon, _addonContract.PluginDescriptionTranslationNodeId);
             return;
         }
 
-        translationNode->AtkResNode.SetScaleX(1f);
-        translationNode->SetWidth(descriptionNode->AtkResNode.Width);
-        SetColouredText(translationNode, translation, colourKey);
-        translationNode->ResizeNodeForCurrentText();
-        translationNode->SetWidth(descriptionNode->AtkResNode.Width);
-        translationNode->AtkResNode.SetPositionFloat(descriptionNode->AtkResNode.X, snapshot.DescriptionY);
+        translationNode.SetPosition(descriptionNode->AtkResNode.X, snapshot.DescriptionY);
 
         var dividerGap = MathF.Max(0f, descriptionNode->AtkResNode.Y - (dividerSourceNode->AtkResNode.Y + GetScaledHeight((AtkResNode*)dividerSourceNode)));
         var dividerY = snapshot.DescriptionY
-            + translationNode->AtkResNode.Height
+            + translationNode.Height
             + dividerGapBefore
             + dividerGap;
         var dividerResNode = (AtkResNode*)dividerNode;
@@ -191,18 +160,9 @@ sealed unsafe class TooltipDetailMutation
 
         _descriptionLayoutSnapshot = snapshot;
         ApplyDescriptionLayout(addon, snapshot, shift);
-        translationNode->AtkResNode.ToggleVisibility(true);
+        translationNode.Node->ToggleVisibility(true);
         dividerResNode->ToggleVisibility(true);
         AddonNodes.UpdateDrawNodeList(addon);
-    }
-
-    private static void SetColouredText(AtkTextNode* node, string text, ushort colourKey)
-    {
-        var lines = new SeString();
-        lines.Payloads.Add(new UIForegroundPayload(colourKey));
-        lines.Payloads.Add(new TextPayload(text));
-        lines.Payloads.Add(new UIForegroundPayload(0));
-        node->SetText(lines.Encode());
     }
 
     private static AtkNineGridNode* GetDescriptionDividerNode(

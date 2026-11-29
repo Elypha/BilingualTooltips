@@ -1,5 +1,4 @@
-using BilingualTooltips.Modules.Dialogue;
-using Dalamud;
+using BilingualTooltips.Modules.Fonts;
 using Dalamud.Interface.ManagedFontAtlas;
 using Dalamud.Interface.Style;
 
@@ -7,29 +6,9 @@ namespace BilingualTooltips.Assets;
 
 public static class Data
 {
-    public static readonly IFontHandle DialogueCjkBody20 = CreateDialogueCjkBodyFont();
-
-    private static IFontHandle CreateDialogueCjkBodyFont() =>
-        Service.PluginInterface.UiBuilder.FontAtlas.NewDelegateFontHandle(toolkit =>
-        {
-            toolkit.OnPreBuild(preBuild =>
-            {
-                var font = preBuild.AddDalamudAssetFont(
-                    DalamudAsset.NotoSansCjkRegular,
-                    new SafeFontConfig
-                    {
-                        SizePx = 20.0f,
-                        GlyphRanges = DialogueFontGlyphRanges.Current,
-                    });
-
-                preBuild.AddGameSymbol(new SafeFontConfig
-                {
-                    SizePx = 20.0f,
-                    MergeFont = font,
-                });
-                preBuild.Font = font;
-            });
-        });
+    internal static TranslationFonts TranslationFonts { get; } = new();
+    public static IFontHandle DialogueCjkBody20 => TranslationFonts.Body;
+    public static IFontHandle TranslatedUiFont => TranslationFonts.Ui;
 
     public static readonly StyleModel DefaultTheme =
         StyleModel.Deserialize(

@@ -1,3 +1,4 @@
+using BilingualTooltips.Assets;
 using BilingualTooltips.Modules.GameText;
 using BilingualTooltips.Modules.Lookup;
 using Miosuke.UiHelper;
@@ -124,7 +125,8 @@ public partial class ConfigWindow
         ImGui.SameLine();
         var wrapX = MathF.Max(cursorX + indent + 120f, buttonX - style.ItemSpacing.X);
         ImGui.PushTextWrapPos(wrapX);
-        ImGui.TextUnformatted(BttLookupDisplay.TitleForDisplay(item, _generalShowcaseDisplayName));
+        using (Data.TranslatedUiFont.Push())
+            ImGui.TextUnformatted(BttLookupDisplay.TitleForDisplay(item, _generalShowcaseDisplayName));
         var id = BttLookupDisplay.DisplayId(item.Key);
         if (!string.IsNullOrWhiteSpace(id))
         {

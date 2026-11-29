@@ -1,3 +1,4 @@
+using BilingualTooltips.Assets;
 using Miosuke.UiHelper;
 
 namespace BilingualTooltips.Windows;
@@ -11,6 +12,7 @@ internal static class LanguageTextBlock
         string? accentTooltip = null,
         Vector4? bodyColour = null)
     {
+        using var font = Data.TranslatedUiFont.Push();
         Ui.DrawAccentTextBlock(title, body, accentColour, accentTooltip, bodyColour);
     }
 

@@ -1,4 +1,6 @@
 using BilingualTooltips.Modules.Lookup;
+using BilingualTooltips.Modules.Fonts;
+using BilingualTooltips.Assets;
 using Dalamud.Game.Addon.Lifecycle;
 using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
 using FFXIVClientStructs.FFXIV.Component.GUI;
@@ -59,7 +61,8 @@ sealed unsafe class ContentsFinderNameController
         if (_appliedState is { } state
             && state.AddonAddress == addonAddress
             && state.ContentKey == resolvedContent.Key
-            && state.Translation == resolvedContent.Translation)
+            && state.Translation == resolvedContent.Translation
+            && ReferenceEquals(state.Font, Data.TranslationFonts.GetBitmap(14)))
         {
             return;
         }
@@ -67,7 +70,7 @@ sealed unsafe class ContentsFinderNameController
         Release(addon);
         if (!_mutation.Apply(addon, resolvedContent.Translation, _getAppearance())) return;
 
-        _appliedState = new AppliedState(addonAddress, resolvedContent.Key, resolvedContent.Translation);
+        _appliedState = new AppliedState(addonAddress, resolvedContent.Key, resolvedContent.Translation, _mutation.AppliedFont);
         _onApplied(resolvedContent);
     }
 
@@ -80,7 +83,7 @@ sealed unsafe class ContentsFinderNameController
         }
     }
 
-    private sealed record AppliedState(nint AddonAddress, BttLookupKey ContentKey, string Translation);
+    private sealed record AppliedState(nint AddonAddress, BttLookupKey ContentKey, string Translation, FontBitmap? Font);
 
     public delegate AtkUnitBase* AddonLocator();
 }
