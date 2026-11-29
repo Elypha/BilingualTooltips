@@ -1,5 +1,6 @@
 #pragma warning disable CS8618
 
+using System.Runtime.InteropServices;
 using BilingualTooltips.Assets;
 using BilingualTooltips.Configuration;
 using BilingualTooltips.Modules;
@@ -261,16 +262,39 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
             return;
         }
 
-        var active = Hotkey.IsActive(hotkey);
-        if (!idle && !active)
+        if (idle)
         {
-            idle = true;
-        }
+            if (!Hotkey.IsActive(hotkey)) return;
 
-        if (active && idle)
-        {
             trigger();
             idle = false;
+        }
+
+        // KeyState is cleared below, so ask windows whether the keys are still down
+        if (!IsPhysicallyHeld(hotkey))
+        {
+            idle = true;
+            return;
+        }
+
+        SuppressGameInput(hotkey);
+    }
+
+    private static bool IsPhysicallyHeld(VirtualKey[] hotkey) =>
+        hotkey.All(static key => (GetAsyncKeyState((int)key) & 0x8000) != 0);
+
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int virtualKey);
+
+    // stop the game from using the same key too, e.g. a hotbar slot on it
+    // framework update runs before the game reads KeyState, so clear it every frame while held
+    private static void SuppressGameInput(VirtualKey[] hotkey)
+    {
+        foreach (var key in hotkey)
+        {
+            if (key is VirtualKey.CONTROL or VirtualKey.MENU or VirtualKey.SHIFT) continue;
+
+            Service.KeyState[key] = false;
         }
     }
 
