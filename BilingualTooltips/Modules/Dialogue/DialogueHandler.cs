@@ -163,7 +163,8 @@ public sealed class DialogueHandler : IDisposable
     {
         Service.AddonLifecycle.RegisterListener(AddonEvent.PreUpdate, TalkAddonName, TalkVisibilityHandler);
         Service.AddonLifecycle.RegisterListener(AddonEvent.PreDraw, TalkAddonName, TalkDrawHandler);
-        Service.AddonLifecycle.RegisterListener(AddonEvent.PreFinalize, TalkAddonName, TalkFinalizeHandler);
+        Service.AddonLifecycle.RegisterListener(AddonEvent.PreHide, TalkAddonName, TalkCloseHandler);
+        Service.AddonLifecycle.RegisterListener(AddonEvent.PreFinalize, TalkAddonName, TalkCloseHandler);
         CleanStalePackageStaging();
         CheckForPackageUpdate();
 
@@ -193,7 +194,8 @@ public sealed class DialogueHandler : IDisposable
     {
         Service.AddonLifecycle.UnregisterListener(AddonEvent.PreUpdate, TalkAddonName, TalkVisibilityHandler);
         Service.AddonLifecycle.UnregisterListener(AddonEvent.PreDraw, TalkAddonName, TalkDrawHandler);
-        Service.AddonLifecycle.UnregisterListener(AddonEvent.PreFinalize, TalkAddonName, TalkFinalizeHandler);
+        Service.AddonLifecycle.UnregisterListener(AddonEvent.PreHide, TalkAddonName, TalkCloseHandler);
+        Service.AddonLifecycle.UnregisterListener(AddonEvent.PreFinalize, TalkAddonName, TalkCloseHandler);
         _talkAddonVisible = false;
     }
 
@@ -499,19 +501,27 @@ public sealed class DialogueHandler : IDisposable
 
         var addon = (AtkUnitBase*)args.Addon.Address;
         var isVisible = addon != null && addon->IsVisible;
-        if (_talkAddonVisible
-            && !isVisible
-            && _plugin.Config is { TalkDialogueOverlayEnabled: true, TalkDialogueOpenWindowAutomatically: true })
+        if (_talkAddonVisible && !isVisible)
         {
-            _plugin.DialogueTranslationWindow.IsOpen = false;
+            OnTalkClosed();
+            return;
         }
 
         _talkAddonVisible = isVisible;
     }
 
-    private void TalkFinalizeHandler(AddonEvent type, AddonArgs args)
+    private void TalkCloseHandler(AddonEvent type, AddonArgs args)
+    {
+        if (!_talkAddonVisible) return;
+
+        OnTalkClosed();
+    }
+
+    private void OnTalkClosed()
     {
         _talkAddonVisible = false;
+        // the next talk can start with the same line again, e.g. npcs that only have one line
+        ForgetTalkLine();
         if (_plugin.Config is
             {
                 TalkDialogueEnabled: true,
@@ -521,6 +531,12 @@ public sealed class DialogueHandler : IDisposable
         {
             _plugin.DialogueTranslationWindow.IsOpen = false;
         }
+    }
+
+    private void ForgetTalkLine()
+    {
+        _lastSpeakerName = "";
+        _lastText = "";
     }
 
     private unsafe void TalkDrawHandler(AddonEvent type, AddonArgs args)
@@ -660,8 +676,7 @@ public sealed class DialogueHandler : IDisposable
         Interlocked.Increment(ref _requestSequence);
         _dataStatus = status;
         PublishIdleState();
-        _lastSpeakerName = "";
-        _lastText = "";
+        ForgetTalkLine();
     }
 
     private bool TryCreateCurrentTalkTranslationRequest(out long sequence, out string speakerName, out string text)
