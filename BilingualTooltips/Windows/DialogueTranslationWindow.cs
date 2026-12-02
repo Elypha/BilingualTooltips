@@ -9,6 +9,8 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
     private const float PanelRounding = 8f;
     private const float PanelBorderThickness = 1f;
     private const float PanelMinHeight = 84f;
+    private const float OverflowFadeHeight = 16f;
+    private const long PendingStateGraceMilliseconds = 300;
     private const float DragHandleHeight = 24f;
     private const float CloseButtonSize = 18f;
     private const float BodyTop = 16f;
@@ -38,6 +40,10 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
     private readonly BilingualTooltipsPlugin _plugin;
     private IDisposable? _overlayStyle;
     private IDisposable? _overlayColours;
+    private DialogueTranslationState? _settledState;
+    private DialogueTranslationState? _pendingState;
+    private long _pendingSince;
+    private DialogueTranslationState? _drawnState;
 
     public DialogueTranslationWindow(BilingualTooltipsPlugin plugin) : base(
         "NPC dialogue###BTT Dialogue",
@@ -66,6 +72,13 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
         }
 
         PushOverlayWindowStyle();
+    }
+
+    public override void OnOpen()
+    {
+        // don't show the last line of a previous talk
+        _settledState = null;
+        _pendingState = null;
     }
 
     public override void PostDraw()
@@ -98,11 +111,31 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
 
     public override void Draw()
     {
-        var state = _plugin.DialogueHandler.State;
-        DrawDialoguePanel(state);
+        DrawDialoguePanel(SelectDisplayedState(_plugin.DialogueHandler.State));
     }
 
-    private void DrawDialoguePanel(DialogueTranslationState state)
+    // matching usually takes a frame or two, keep the last result for a moment so the text doesn't flicker
+    private DialogueTranslationState? SelectDisplayedState(DialogueTranslationState state)
+    {
+        if (state.Status is not (DialogueTranslationStatus.Searching or DialogueTranslationStatus.Loading))
+        {
+            _settledState = state;
+            _pendingState = null;
+            return state;
+        }
+
+        if (!ReferenceEquals(state, _pendingState))
+        {
+            _pendingState = state;
+            _pendingSince = Environment.TickCount64;
+        }
+
+        return Environment.TickCount64 - _pendingSince < PendingStateGraceMilliseconds
+            ? _settledState
+            : state;
+    }
+
+    private void DrawDialoguePanel(DialogueTranslationState? state)
     {
         var availableSize = ImGui.GetContentRegionAvail();
         if (availableSize.X <= PanelOuterPadding.X * 2f || availableSize.Y <= PanelOuterPadding.Y * 2f) return;
@@ -126,23 +159,36 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
                    .Push(ImGuiStyleVar.ChildBorderSize, 0f)
                    .Push(ImGuiStyleVar.WindowPadding, Vector2.Zero))
         using (ImRaii.PushColor(ImGuiCol.ChildBg, new Vector4(0f, 0f, 0f, 0f)))
+        // fixed size, long text scrolls with the wheel and fades out instead of showing a scrollbar
         using (var child = ImRaii.Child(
                    "##BTTDialogueFloatingNotePanel",
                    contentSize,
                    false,
-                   ImGuiWindowFlags.NoBackground))
+                   ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoScrollbar))
         {
             if (child)
             {
-                ImGui.SetCursorPos(Vector2.Zero);
-                var contentWidth = ImGui.GetContentRegionAvail().X;
-                var contentLayout = new ContentLayout(0f, contentWidth, contentWidth);
-                DrawStateContent(state, contentLayout);
+                if (state != null) DrawPanelContent(state);
             }
         }
 
         DrawWindowDragHandle(panelMin, panelSize);
         DrawCloseButton(panelMin, panelSize);
+    }
+
+    private void DrawPanelContent(DialogueTranslationState state)
+    {
+        if (!ReferenceEquals(state, _drawnState))
+        {
+            ImGui.SetScrollY(0f);
+            _drawnState = state;
+        }
+
+        ImGui.SetCursorPos(Vector2.Zero);
+        var contentWidth = ImGui.GetContentRegionAvail().X;
+        var contentLayout = new ContentLayout(0f, contentWidth, contentWidth);
+        DrawStateContent(state, contentLayout);
+        DrawOverflowFades();
     }
 
     private static void DrawWindowDragHandle(Vector2 panelMin, Vector2 panelSize)
@@ -212,10 +258,45 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
             PanelBorderThickness);
     }
 
-    private static string GetSpeakerName(DialogueTranslationState state) =>
-        string.IsNullOrWhiteSpace(state.SpeakerName)
+    private static string GetSpeakerName(DialogueTranslationState? state) =>
+        string.IsNullOrWhiteSpace(state?.SpeakerName)
             ? ""
             : state.SpeakerName;
+
+    private static void DrawOverflowFades()
+    {
+        var scrollY = ImGui.GetScrollY();
+        var hiddenAbove = scrollY > 0.5f;
+        var hiddenBelow = ImGui.GetScrollMaxY() - scrollY > 0.5f;
+        if (!hiddenAbove && !hiddenBelow) return;
+
+        var drawList = ImGui.GetWindowDrawList();
+        var min = ImGui.GetWindowPos();
+        var max = min + ImGui.GetWindowSize();
+        var solid = ImGui.GetColorU32(PanelBackgroundColour);
+        var clear = ImGui.GetColorU32(PanelBackgroundColour with { W = 0f });
+        if (hiddenAbove)
+        {
+            drawList.AddRectFilledMultiColor(
+                min,
+                new Vector2(max.X, min.Y + OverflowFadeHeight),
+                solid,
+                solid,
+                clear,
+                clear);
+        }
+
+        if (hiddenBelow)
+        {
+            drawList.AddRectFilledMultiColor(
+                new Vector2(min.X, max.Y - OverflowFadeHeight),
+                max,
+                clear,
+                clear,
+                solid,
+                solid);
+        }
+    }
 
     private static void DrawSpeakerLabel(string speakerName, Vector2 panelMin)
     {
