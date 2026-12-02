@@ -159,7 +159,7 @@ public sealed class BttLookupResolver
         if (!key.TryGetNpcDialogue(out var dialogueKey))
             return BttLookupDisplay.Unavailable(key, BttLookupDisplay.InvalidNpcDialogueKeyMessage);
 
-        var profile = DialogueRenderProfile.FromConfig(_plugin.Config);
+        var profile = DialogueRenderProfile.Current(_plugin.Config);
         var lines = BttLanguageExtensions.AllLanguages
             .Select(language => ResolveNpcDialogueLine(dialogueKey, language, profile))
             .ToArray();

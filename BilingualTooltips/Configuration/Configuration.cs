@@ -83,7 +83,7 @@ public class BilingualTooltipsConfig : IMioConfig
 
     public string TalkDialogueRenderProfileFirstName = "";
     public string TalkDialogueRenderProfileLastName = "";
-    public BttDialogueGender TalkDialogueRenderProfileGender = BttDialogueGender.Unspecified;
+    public BttDialogueGender TalkDialogueRenderProfileGender = BttDialogueGender.CurrentCharacter;
 
     public void Normalise()
     {

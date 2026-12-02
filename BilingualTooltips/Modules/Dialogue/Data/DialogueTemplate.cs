@@ -1,11 +1,12 @@
 using System.Buffers.Binary;
 using BilingualTooltips.Configuration;
+using Dalamud.Game.Player;
 
 namespace BilingualTooltips.Modules.Dialogue.Data;
 
 public enum BttDialogueGender
 {
-    Unspecified,
+    CurrentCharacter,
     Male,
     Female,
 }
@@ -14,7 +15,7 @@ public static class BttDialogueGenderExtensions
 {
     public static string DisplayName(this BttDialogueGender gender) => gender switch
     {
-        BttDialogueGender.Unspecified => "Package default",
+        BttDialogueGender.CurrentCharacter => "Current character",
         BttDialogueGender.Male => "Male",
         BttDialogueGender.Female => "Female",
         _ => gender.ToString(),
@@ -167,42 +168,33 @@ public sealed class DialogueTemplate
     private sealed class GenderPart(DialogueTemplate female, DialogueTemplate male) : DialogueTemplatePart
     {
         public override void AppendTo(StringBuilder builder, DialogueRenderProfile profile)
-            => (profile.Gender == BttDialogueGender.Male ? male : female).AppendTo(builder, profile);
+            => (profile.IsMale ? male : female).AppendTo(builder, profile);
     }
 }
 
-internal readonly record struct DialogueRenderProfile(
-    string FirstName,
-    string LastName,
-    BttDialogueGender Gender)
+internal readonly record struct DialogueRenderProfile(string PlayerName, bool IsMale)
 {
-    public string FullName
+    private const string UnknownPlayerName = "{object:1}";
+
+    // reads PlayerState, call it on the framework thread
+    public static DialogueRenderProfile Current(BilingualTooltipsConfig config)
     {
-        get
+        var player = Service.PlayerState;
+        var playerName = JoinName(config.TalkDialogueRenderProfileFirstName, config.TalkDialogueRenderProfileLastName);
+        if (playerName.Length == 0 && player.IsLoaded) playerName = player.CharacterName.Trim();
+        if (playerName.Length == 0) playerName = UnknownPlayerName;
+
+        // not logged in: female, same as the first branch in the package
+        var isMale = config.TalkDialogueRenderProfileGender switch
         {
-            var firstName = FirstName.Trim();
-            var lastName = LastName.Trim();
-            return (firstName, lastName) switch
-            {
-                ({ Length: > 0 }, { Length: > 0 }) => $"{firstName} {lastName}",
-                ({ Length: > 0 }, _) => firstName,
-                (_, { Length: > 0 }) => lastName,
-                _ => "",
-            };
-        }
+            BttDialogueGender.Male => true,
+            BttDialogueGender.Female => false,
+            _ => player.IsLoaded && player.Sex == Sex.Male,
+        };
+
+        return new DialogueRenderProfile(playerName, isMale);
     }
 
-    public string PlayerName
-    {
-        get
-        {
-            var fullName = FullName;
-            return string.IsNullOrWhiteSpace(fullName) ? "{object:1}" : fullName;
-        }
-    }
-
-    public static DialogueRenderProfile FromConfig(BilingualTooltipsConfig config) => new(
-        config.TalkDialogueRenderProfileFirstName,
-        config.TalkDialogueRenderProfileLastName,
-        config.TalkDialogueRenderProfileGender);
+    private static string JoinName(string firstName, string lastName) =>
+        string.Join(' ', new[] { firstName.Trim(), lastName.Trim() }.Where(static part => part.Length > 0));
 }

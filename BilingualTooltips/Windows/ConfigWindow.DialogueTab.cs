@@ -179,6 +179,9 @@ public partial class ConfigWindow
     private void DrawDialogueRenderProfileSettings(string suffix, AlignedSettingsLayout.Scope layout)
     {
         ImGui.TextColored(Ui.ColourCyan, "Render profile");
+        ImGuiComponents.HelpMarker(
+            "The player name and gender used in translated dialogue.\n" +
+            "Leave both names empty, or choose Current character, to follow the logged-in character.");
 
         using var table = BeginConfigTable("##BTTDialogueRenderProfile", layout);
         if (!table) return;
@@ -212,9 +215,6 @@ public partial class ConfigWindow
                 _plugin.Config.Save();
                 _plugin.DialogueHandler.RefreshCurrentTranslationRendering();
             });
-        ImGuiComponents.HelpMarker(
-            "Stored as an explicit user setting for gender-aware dialogue templates.\n" +
-            "Package default keeps the first branch stored in the installed dialogue package.");
     }
 
     private void DrawDialogueRenderProfileNameInput(

@@ -187,7 +187,8 @@ public sealed class DialogueHandler : IDisposable
             return;
 
         PublishSearchingState(speakerName, text);
-        _ = Task.Run(() => UpdateTranslation(sequence, speakerName, text));
+        var profile = CurrentRenderProfile();
+        _ = Task.Run(() => UpdateTranslation(sequence, speakerName, text, profile));
     }
 
     public void StopHook()
@@ -230,7 +231,7 @@ public sealed class DialogueHandler : IDisposable
         if (TryCreateCurrentTalkTranslationRequest(out var sequence, out var speakerName, out var text))
         {
             PublishSearchingState(speakerName, text);
-            UpdateTranslation(sequence, speakerName, text);
+            UpdateTranslation(sequence, speakerName, text, CurrentRenderProfile());
             return;
         }
 
@@ -260,7 +261,7 @@ public sealed class DialogueHandler : IDisposable
         SetTalkRequirement();
         if (!TryCreateCurrentTalkTranslationRequest(out var sequence, out var speakerName, out var text)) return;
         PublishSearchingState(speakerName, text);
-        UpdateTranslation(sequence, speakerName, text);
+        UpdateTranslation(sequence, speakerName, text, CurrentRenderProfile());
     }
 
     public void UnloadStore()
@@ -569,12 +570,13 @@ public sealed class DialogueHandler : IDisposable
             _plugin.DialogueTranslationWindow.IsOpen = true;
         }
 
-        _ = Task.Run(() => UpdateTranslation(sequence, speakerName, text));
+        var profile = CurrentRenderProfile();
+        _ = Task.Run(() => UpdateTranslation(sequence, speakerName, text, profile));
     }
 
     // translation pipeline
     // --------------------------------
-    private void UpdateTranslation(long sequence, string speakerName, string text)
+    private void UpdateTranslation(long sequence, string speakerName, string text, DialogueRenderProfile profile)
     {
         var requirement = DialogueShardRequirement.ForTalk(
             _plugin.Config.TalkDialogueInputLanguage,
@@ -625,7 +627,7 @@ public sealed class DialogueHandler : IDisposable
             SpeakerName = speakerName,
             SourceText = text,
             TargetTemplate = match.TargetTemplate,
-            TargetText = RenderTargetTemplate(match.TargetTemplate),
+            TargetText = match.TargetTemplate.Render(profile),
             MatchKind = match.MatchKind,
             Key = match.Key,
         });
@@ -645,14 +647,13 @@ public sealed class DialogueHandler : IDisposable
             SpeakerName = state.SpeakerName,
             SourceText = state.SourceText,
             TargetTemplate = state.TargetTemplate,
-            TargetText = RenderTargetTemplate(state.TargetTemplate),
+            TargetText = state.TargetTemplate.Render(CurrentRenderProfile()),
             MatchKind = state.MatchKind,
             Key = state.Key,
         });
     }
 
-    private string RenderTargetTemplate(DialogueTemplate targetTemplate) =>
-        targetTemplate.Render(DialogueRenderProfile.FromConfig(_plugin.Config));
+    private DialogueRenderProfile CurrentRenderProfile() => DialogueRenderProfile.Current(_plugin.Config);
 
     private void SetTalkRequirement()
     {
