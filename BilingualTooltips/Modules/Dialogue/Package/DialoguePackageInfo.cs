@@ -7,4 +7,7 @@ public sealed record DialoguePackageInfo(
     string? BuiltAt,
     int? FormatVersion,
     int? EntryCount,
-    string Summary);
+    string Summary)
+{
+    public bool IsOutdatedFormat => FormatVersion < DialoguePackageManifest.ExpectedFormatVersion;
+}

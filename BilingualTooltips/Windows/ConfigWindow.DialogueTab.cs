@@ -471,6 +471,10 @@ public partial class ConfigWindow
             return ("Not installed", "Install the resource package for NPC dialogue and game text missing from your client.",
                 Ui.ColourYellow);
 
+        if (packageInfo.IsOutdatedFormat)
+            return ("Update required", "The installed resource package is from an older plugin version. Update data to use it.",
+                Ui.ColourYellow);
+
         if (updateAvailable && remoteInfo != null)
         {
             var detail = packageInfo.BuildNumber is null

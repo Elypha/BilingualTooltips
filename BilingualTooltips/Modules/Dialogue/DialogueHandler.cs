@@ -388,6 +388,13 @@ public sealed class DialogueHandler : IDisposable
                 return;
             }
 
+            if (active.IsOutdatedFormat)
+            {
+                _packageUpdateStatus = "Installed resource package is outdated";
+                RequestResourcePanelOpen();
+                return;
+            }
+
             if (active.BuildNumber == null)
             {
                 _packageUpdateStatus = "Installed dialogue package has no build number";

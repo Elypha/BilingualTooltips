@@ -21,6 +21,28 @@ internal static class DialoguePackageJson
         return DialoguePackageManifest.Parse(manifestJson, Options);
     }
 
+    // old packages fail the full parse, but they still have format and formatVersion
+    public static int? ReadPackageFormatVersion(string manifestPath)
+    {
+        var manifestJson = ReadTextFileWithLimit(
+            manifestPath,
+            DialoguePackageLayout.MaxPackageManifestBytes,
+            "dialogue package manifest");
+        using var document = JsonDocument.Parse(manifestJson);
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object
+            || !root.TryGetProperty("format", out var format)
+            || format.ValueKind != JsonValueKind.String
+            || format.GetString() != DialoguePackageManifest.ExpectedFormat
+            || !root.TryGetProperty("formatVersion", out var formatVersion)
+            || !formatVersion.TryGetInt32(out var value))
+        {
+            return null;
+        }
+
+        return value;
+    }
+
     private static string ReadTextFileWithLimit(string path, long maxBytes, string name)
     {
         if (!File.Exists(path))

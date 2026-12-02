@@ -67,6 +67,10 @@ public sealed class DialogueStore
 
         try
         {
+            var formatVersion = DialoguePackageJson.ReadPackageFormatVersion(dataPath);
+            if (formatVersion < DialoguePackageManifest.ExpectedFormatVersion)
+                return new DialoguePackageInfo(dataPath, null, null, null, formatVersion, null, "outdated-format");
+
             var manifest = ReadManifest(dataPath);
             var packageDirectory = Path.GetDirectoryName(dataPath) ?? "";
             ValidateInstalledPackage(packageDirectory);
