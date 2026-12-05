@@ -1,5 +1,6 @@
 using BilingualTooltips.Modules.Dialogue.Data;
 using BilingualTooltips.Modules.Dialogue.Package;
+using BilingualTooltips.Modules.GameText;
 using BilingualTooltips.Modules.Lookup;
 using Dalamud.Game.Addon.Lifecycle;
 using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
@@ -642,6 +643,27 @@ public sealed class DialogueHandler : IDisposable
         _plugin.RecordLookup(
             BttLookupKey.NpcDialogue(match.Key),
             string.IsNullOrWhiteSpace(speakerName) ? "Unnamed NPC" : speakerName);
+    }
+
+    public string BuildReport(DialogueTranslationState state)
+    {
+        var package = ActivePackageInfo;
+        var result = state.Status == DialogueTranslationStatus.Ok
+            ? $"{(state.IsCertain ? "certain" : "uncertain")} {state.MatchKind} {state.Key}"
+            : "not found";
+        var plugin = typeof(BilingualTooltipsPlugin).Assembly.GetName().Version;
+        var build = package?.BuildNumber?.ToString() ?? "-";
+        var gameVersion = package?.GameVersion ?? "-";
+        var client = ClientGameTextReader.CurrentLanguage.ToPackageCode();
+        var input = _plugin.Config.TalkDialogueInputLanguage.ResolveInput().ToPackageCode();
+        var target = _plugin.Config.TalkDialogueTargetLanguage.ToPackageCode();
+        return string.Join(
+            '\n',
+            "BTT dialogue report",
+            $"plugin {plugin} | package build {build}, {gameVersion} | client {client} | {input} > {target}",
+            $"result: {result}",
+            $"speaker: {state.SpeakerName}",
+            $"text: {state.SourceText.Replace('\n', ' ')}");
     }
 
     public void RefreshCurrentTranslationRendering()

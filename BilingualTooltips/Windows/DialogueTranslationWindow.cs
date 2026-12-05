@@ -11,6 +11,12 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
     private const float PanelMinHeight = 84f;
     private const float OverflowFadeHeight = 16f;
     private const long PendingStateGraceMilliseconds = 300;
+    private const float ReportLabelGap = 10f;
+    private const long ReportCopiedMilliseconds = 1500;
+    private const string UncertainHint =
+        "This translation may be wrong: the line may be missing from the dialogue package.\nClick to copy a report for the developer.";
+    private const string NotFoundHint =
+        "This line is missing from the dialogue package.\nClick to copy a report for the developer.";
     private const float DragHandleHeight = 24f;
     private const float CloseButtonSize = 18f;
     private const float BodyTop = 16f;
@@ -36,6 +42,7 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
     private static readonly Vector4 CloseButtonHoverColour = new(1f, 1f, 1f, 0.84f);
     private static readonly Vector4 SpeakerLabelBackgroundColour = Ui.HslaToDecimal(210, 0.18, 0.13, 0.92);
     private static readonly Vector4 SpeakerLabelFadeColour = Ui.HslaToDecimal(210, 0.18, 0.13, 0.00);
+    private static readonly Vector4 ReportLabelHoverColour = Ui.HslaToDecimal(210, 0.18, 0.22, 0.96);
 
     private readonly BilingualTooltipsPlugin _plugin;
     private IDisposable? _overlayStyle;
@@ -44,6 +51,7 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
     private DialogueTranslationState? _pendingState;
     private long _pendingSince;
     private DialogueTranslationState? _drawnState;
+    private long _reportCopiedUntil;
 
     public DialogueTranslationWindow(BilingualTooltipsPlugin plugin) : base(
         "NPC dialogue###BTT Dialogue",
@@ -172,8 +180,46 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
             }
         }
 
-        DrawWindowDragHandle(panelMin, panelSize);
+        var labelLeft = DrawReportLabel(state, panelMin, panelSize);
+        DrawWindowDragHandle(panelMin, labelLeft - panelMin.X);
         DrawCloseButton(panelMin, panelSize);
+    }
+
+    // returns the left edge of the label, the drag handle stops there
+    private float DrawReportLabel(DialogueTranslationState? state, Vector2 panelMin, Vector2 panelSize)
+    {
+        var right = panelMin.X + panelSize.X - CloseButtonSize - ReportLabelGap;
+        var (label, hint) = state switch
+        {
+            { Status: DialogueTranslationStatus.Ok, IsCertain: false } => ("Uncertain", UncertainHint),
+            { Status: DialogueTranslationStatus.NotFound } => ("Not in package", NotFoundHint),
+            _ => (null, null),
+        };
+        if (label == null || hint == null) return right;
+        if (Environment.TickCount64 < _reportCopiedUntil) label = "Copied";
+
+        using var font = Data.TranslatedUiFont.Push();
+        var textSize = ImGui.CalcTextSize(label);
+        var min = new Vector2(
+            right - textSize.X - SpeakerLabelPadding.X * 2f,
+            panelMin.Y + SpeakerLabelOffset.Y - SpeakerLabelPadding.Y);
+        var max = new Vector2(right, min.Y + textSize.Y + SpeakerLabelPadding.Y * 2f);
+        var hovered = ImGui.IsMouseHoveringRect(min, max, false);
+        var background = hovered ? ReportLabelHoverColour : SpeakerLabelBackgroundColour;
+        var drawList = ImGui.GetWindowDrawList();
+        drawList.AddRectFilled(min, max, ImGui.GetColorU32(background), SpeakerLabelRounding);
+        drawList.AddText(min + SpeakerLabelPadding, ImGui.GetColorU32(WarningTextColour), label);
+        if (hovered)
+        {
+            ImGui.SetTooltip(hint);
+            if (ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+            {
+                ImGui.SetClipboardText(_plugin.DialogueHandler.BuildReport(state!));
+                _reportCopiedUntil = Environment.TickCount64 + ReportCopiedMilliseconds;
+            }
+        }
+
+        return min.X - ReportLabelGap;
     }
 
     private void DrawPanelContent(DialogueTranslationState state)
@@ -191,10 +237,10 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
         DrawOverflowFades();
     }
 
-    private static void DrawWindowDragHandle(Vector2 panelMin, Vector2 panelSize)
+    private static void DrawWindowDragHandle(Vector2 panelMin, float width)
     {
         ImGui.SetCursorScreenPos(panelMin);
-        ImGui.InvisibleButton("##BTTDialogueDragHandle", new Vector2(panelSize.X - CloseButtonSize - 10f, DragHandleHeight));
+        ImGui.InvisibleButton("##BTTDialogueDragHandle", new Vector2(Math.Max(1f, width), DragHandleHeight));
         if (ImGui.IsItemActive() && ImGui.IsMouseDragging(ImGuiMouseButton.Left))
         {
             ImGui.SetWindowPos(ImGui.GetWindowPos() + ImGui.GetIO().MouseDelta);
@@ -356,7 +402,7 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
                 DrawSourceText(state, layout);
                 break;
             case DialogueTranslationStatus.NotFound:
-                DrawBodyText("No local dialogue match found.", WarningTextColour, layout);
+                DrawBodyText("This line is not in the dialogue package.", WarningTextColour, layout);
                 DrawSourceText(state, layout);
                 break;
             default:
