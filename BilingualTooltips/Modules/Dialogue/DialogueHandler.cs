@@ -3,8 +3,8 @@ using BilingualTooltips.Modules.Dialogue.Package;
 using BilingualTooltips.Modules.Lookup;
 using Dalamud.Game.Addon.Lifecycle;
 using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
-using Dalamud.Memory;
 using FFXIVClientStructs.FFXIV.Component.GUI;
+using Lumina.Text.ReadOnly;
 
 namespace BilingualTooltips.Modules.Dialogue;
 
@@ -559,8 +559,8 @@ public sealed class DialogueHandler : IDisposable
         var textNode = addon->GetTextNodeById(3);
         if (nameNode == null || textNode == null) return;
 
-        var rawSpeakerName = nameNode->NodeText.ToString();
-        var rawText = MemoryHelper.ReadSeStringAsString(out _, (nint)textNode->NodeText.StringPtr.Value);
+        var rawSpeakerName = DialogueText.ExtractDisplayedText(new ReadOnlySeStringSpan(nameNode->NodeText.StringPtr.Value));
+        var rawText = DialogueText.ExtractDisplayedText(new ReadOnlySeStringSpan(textNode->NodeText.StringPtr.Value));
         var speakerName = DialogueText.NormaliseRenderedText(rawSpeakerName);
         var text = DialogueText.NormaliseRenderedText(rawText);
         if (string.IsNullOrWhiteSpace(text)) return;

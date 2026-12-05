@@ -1,9 +1,49 @@
 using System.Text;
+using Lumina.Text.Payloads;
+using Lumina.Text.ReadOnly;
 
 namespace BilingualTooltips.Modules.Dialogue.Data;
 
 internal static class DialogueText
 {
+    // has to give the same text as the exporter, otherwise exact matching misses
+    public static string ExtractDisplayedText(ReadOnlySeStringSpan text)
+    {
+        var builder = new StringBuilder();
+        AppendDisplayedText(builder, text);
+        return builder.ToString();
+    }
+
+    private static void AppendDisplayedText(StringBuilder builder, ReadOnlySeStringSpan text)
+    {
+        foreach (var payload in text)
+        {
+            if (payload.Type == ReadOnlySePayloadType.Text)
+            {
+                builder.Append(Encoding.UTF8.GetString(payload.Body));
+                continue;
+            }
+
+            switch (payload.MacroCode)
+            {
+                case MacroCode.NewLine:
+                    builder.Append('\n');
+                    break;
+                case MacroCode.NonBreakingSpace:
+                    builder.Append('\u00a0');
+                    break;
+                case MacroCode.Hyphen:
+                    builder.Append('–');
+                    break;
+                case MacroCode.Ruby when payload.TryGetExpression(out var baseText) && baseText.TryGetString(out var baseString):
+                    // furigana, keep the base text
+                    AppendDisplayedText(builder, baseString);
+                    break;
+                // the rest (soft hyphen, colour, italics...) has no text
+            }
+        }
+    }
+
     public static string NormaliseRenderedText(string text) => text
         .Replace("\r\n", "\n")
         .Replace('\r', '\n')
