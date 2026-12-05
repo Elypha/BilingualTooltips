@@ -92,31 +92,50 @@ public sealed class DialogueStore
 
     // dialogue lookup
     // --------------------------------
-    public DialogueMatch? Match(string text, BttLanguage inputLanguage, BttLanguage targetLanguage)
+    internal DialogueMatch? Match(string text, BttLanguage inputLanguage, BttLanguage targetLanguage, DialoguePlayerName playerName)
     {
         inputLanguage = inputLanguage.ResolveInput();
         if (!BttLanguageExtensions.AllLanguages.Contains(inputLanguage) || !BttLanguageExtensions.AllLanguages.Contains(targetLanguage)) return null;
 
         var matchShard = GetMatchShard(inputLanguage);
         var templateShard = GetTemplateShard(targetLanguage);
+        bool Translates(int entryId) => _common.HasLanguage(entryId, targetLanguage) && !templateShard.IsEmpty(entryId);
 
         var normalised = DialogueText.NormaliseMatchText(text);
         if (matchShard.TryExact(normalised, out var exactCandidates))
         {
-            foreach (var entryId in exactCandidates)
+            var translated = exactCandidates.Where(Translates).ToArray();
+            if (translated.Length > 0)
             {
-                var match = BuildMatch(templateShard, entryId, inputLanguage, targetLanguage, normalised, "Exact");
-                if (match != null) return match;
+                // same source line can have different translations
+                var certain = translated.All(entryId => templateShard.SameTemplate(entryId, translated[0]));
+                return BuildMatch(templateShard, translated[0], inputLanguage, targetLanguage, normalised, "Exact", certain);
             }
         }
 
-        foreach (var entryId in matchShard.PatternCandidates(normalised))
+        DialoguePattern? best = null;
+        var ambiguous = false;
+        foreach (var pattern in matchShard.MatchingPatterns(normalised, playerName))
         {
-            var match = BuildMatch(templateShard, entryId, inputLanguage, targetLanguage, normalised, "Pattern");
-            if (match != null) return match;
+            if (!Translates(pattern.EntryId)) continue;
+            if (best == null)
+            {
+                best = pattern;
+                continue;
+            }
+
+            if (pattern.LiteralLength < best.LiteralLength) break;
+            if (templateShard.SameTemplate(pattern.EntryId, best.EntryId)) continue;
+
+            ambiguous = true;
+            break;
         }
 
-        return null;
+        if (best == null) return null;
+
+        // a mostly dynamic line fits lots of patterns, the real one may just be missing from the package
+        var mostlyLiteral = best.LiteralLength * 2 >= normalised.Length;
+        return BuildMatch(templateShard, best.EntryId, inputLanguage, targetLanguage, normalised, "Pattern", mostlyLiteral && !ambiguous);
     }
 
     // shard cache
@@ -180,29 +199,24 @@ public sealed class DialogueStore
         return !string.IsNullOrWhiteSpace(text);
     }
 
-    private DialogueMatch? BuildMatch(
+    private DialogueMatch BuildMatch(
         DialogueTemplateShard templateShard,
         int entryId,
         BttLanguage inputLanguage,
         BttLanguage targetLanguage,
         string sourceText,
-        string matchKind)
-    {
-        if (!_common.HasLanguage(entryId, targetLanguage)) return null;
-
-        var targetTemplate = templateShard.GetTemplate(entryId);
-        if (targetTemplate.IsEmpty) return null;
-
-        return new DialogueMatch
+        string matchKind,
+        bool isCertain) =>
+        new()
         {
             Key = _common.Keys[entryId],
             InputLanguage = inputLanguage,
             TargetLanguage = targetLanguage,
             SourceText = sourceText,
-            TargetTemplate = targetTemplate,
+            TargetTemplate = templateShard.GetTemplate(entryId),
             MatchKind = matchKind,
+            IsCertain = isCertain,
         };
-    }
 
     private DialogueMatchShard GetMatchShard(BttLanguage inputLanguage)
     {

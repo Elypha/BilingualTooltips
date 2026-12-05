@@ -7,7 +7,7 @@ internal static class DialogueBinaryPrimitives
     private const int ShardMagicBytes = 16;
     private static readonly Encoding StrictUtf8 = new UTF8Encoding(false, true);
 
-    public static void ValidateShardHeader(byte[] data, string expectedMagic, int expectedHeaderSize)
+    public static void ValidateShardHeader(byte[] data, string expectedMagic, int expectedHeaderSize, ushort expectedSchemaVersion = 1)
     {
         if (data.Length < expectedHeaderSize)
             throw new InvalidOperationException("Dialogue binary shard is too small.");
@@ -17,7 +17,7 @@ internal static class DialogueBinaryPrimitives
             throw new InvalidOperationException($"Unexpected dialogue binary shard magic: {magic}");
 
         var schemaVersion = ReadU16(data, ShardMagicBytes);
-        if (schemaVersion != 1)
+        if (schemaVersion != expectedSchemaVersion)
             throw new InvalidOperationException($"Unsupported dialogue binary shard schema version: {schemaVersion}");
 
         var headerSize = ReadU16(data, ShardMagicBytes + 2);

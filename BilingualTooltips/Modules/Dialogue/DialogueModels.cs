@@ -21,6 +21,7 @@ public sealed class DialogueMatch
     public string SourceText { get; init; } = "";
     public DialogueTemplate TargetTemplate { get; init; } = DialogueTemplate.Empty;
     public string MatchKind { get; init; } = "";
+    public bool IsCertain { get; init; }
 }
 
 public sealed class DialogueTranslationState
@@ -31,5 +32,6 @@ public sealed class DialogueTranslationState
     public DialogueTemplate TargetTemplate { get; init; } = DialogueTemplate.Empty;
     public string TargetText { get; init; } = "";
     public string MatchKind { get; init; } = "";
+    public bool IsCertain { get; init; }
     public string Key { get; init; } = "";
 }

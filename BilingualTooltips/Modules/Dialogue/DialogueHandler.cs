@@ -187,8 +187,8 @@ public sealed class DialogueHandler : IDisposable
             return;
 
         PublishSearchingState(speakerName, text);
-        var profile = CurrentRenderProfile();
-        _ = Task.Run(() => UpdateTranslation(sequence, speakerName, text, profile));
+        var player = CurrentPlayer();
+        _ = Task.Run(() => UpdateTranslation(sequence, speakerName, text, player));
     }
 
     public void StopHook()
@@ -231,7 +231,7 @@ public sealed class DialogueHandler : IDisposable
         if (TryCreateCurrentTalkTranslationRequest(out var sequence, out var speakerName, out var text))
         {
             PublishSearchingState(speakerName, text);
-            UpdateTranslation(sequence, speakerName, text, CurrentRenderProfile());
+            UpdateTranslation(sequence, speakerName, text, CurrentPlayer());
             return;
         }
 
@@ -261,7 +261,7 @@ public sealed class DialogueHandler : IDisposable
         SetTalkRequirement();
         if (!TryCreateCurrentTalkTranslationRequest(out var sequence, out var speakerName, out var text)) return;
         PublishSearchingState(speakerName, text);
-        UpdateTranslation(sequence, speakerName, text, CurrentRenderProfile());
+        UpdateTranslation(sequence, speakerName, text, CurrentPlayer());
     }
 
     public void UnloadStore()
@@ -577,13 +577,13 @@ public sealed class DialogueHandler : IDisposable
             _plugin.DialogueTranslationWindow.IsOpen = true;
         }
 
-        var profile = CurrentRenderProfile();
-        _ = Task.Run(() => UpdateTranslation(sequence, speakerName, text, profile));
+        var player = CurrentPlayer();
+        _ = Task.Run(() => UpdateTranslation(sequence, speakerName, text, player));
     }
 
     // translation pipeline
     // --------------------------------
-    private void UpdateTranslation(long sequence, string speakerName, string text, DialogueRenderProfile profile)
+    private void UpdateTranslation(long sequence, string speakerName, string text, PlayerContext player)
     {
         var requirement = DialogueShardRequirement.ForTalk(
             _plugin.Config.TalkDialogueInputLanguage,
@@ -613,7 +613,7 @@ public sealed class DialogueHandler : IDisposable
 
         var inputLanguage = _plugin.Config.TalkDialogueInputLanguage.ResolveInput();
         var targetLanguage = _plugin.Config.TalkDialogueTargetLanguage;
-        var match = dialogueStore.Match(text, inputLanguage, targetLanguage);
+        var match = dialogueStore.Match(text, inputLanguage, targetLanguage, player.Name);
 
         if (sequence != Interlocked.Read(ref _requestSequence)) return;
 
@@ -634,8 +634,9 @@ public sealed class DialogueHandler : IDisposable
             SpeakerName = speakerName,
             SourceText = text,
             TargetTemplate = match.TargetTemplate,
-            TargetText = match.TargetTemplate.Render(profile),
+            TargetText = match.TargetTemplate.Render(player.Profile),
             MatchKind = match.MatchKind,
+            IsCertain = match.IsCertain,
             Key = match.Key,
         });
         _plugin.RecordLookup(
@@ -654,13 +655,19 @@ public sealed class DialogueHandler : IDisposable
             SpeakerName = state.SpeakerName,
             SourceText = state.SourceText,
             TargetTemplate = state.TargetTemplate,
-            TargetText = state.TargetTemplate.Render(CurrentRenderProfile()),
+            TargetText = state.TargetTemplate.Render(CurrentPlayer().Profile),
             MatchKind = state.MatchKind,
+            IsCertain = state.IsCertain,
             Key = state.Key,
         });
     }
 
-    private DialogueRenderProfile CurrentRenderProfile() => DialogueRenderProfile.Current(_plugin.Config);
+    // read on the framework thread, matching runs in the background
+    private PlayerContext CurrentPlayer() => new(
+        DialogueRenderProfile.Current(_plugin.Config),
+        new DialoguePlayerName(Service.PlayerState.IsLoaded ? Service.PlayerState.CharacterName : ""));
+
+    private readonly record struct PlayerContext(DialogueRenderProfile Profile, DialoguePlayerName Name);
 
     private void SetTalkRequirement()
     {

@@ -77,17 +77,4 @@ internal static class DialogueText
 
         return output.ToString().Trim();
     }
-
-    public static bool OrderedTokenMatch(string text, IReadOnlyList<string> tokens)
-    {
-        var index = 0;
-        foreach (var token in tokens)
-        {
-            var next = text.IndexOf(token, index, StringComparison.Ordinal);
-            if (next < 0) return false;
-            index = next + token.Length;
-        }
-
-        return true;
-    }
 }

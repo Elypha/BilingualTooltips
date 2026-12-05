@@ -47,6 +47,14 @@ internal sealed class DialogueTemplateShard
         return new DialogueTemplateShard(data, offsets, templateBytesOffset);
     }
 
+    public bool IsEmpty(int entryId) => _offsets[entryId] == _offsets[entryId + 1];
+
+    public bool SameTemplate(int left, int right) =>
+        TemplateBytes(left).SequenceEqual(TemplateBytes(right));
+
+    private ReadOnlySpan<byte> TemplateBytes(int entryId) =>
+        _data.AsSpan(_templateBytesOffset + _offsets[entryId], _offsets[entryId + 1] - _offsets[entryId]);
+
     public DialogueTemplate GetTemplate(int entryId)
     {
         if ((uint)entryId >= (uint)EntryCount)
