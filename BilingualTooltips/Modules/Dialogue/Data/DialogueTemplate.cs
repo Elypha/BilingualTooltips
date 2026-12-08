@@ -83,7 +83,7 @@ public sealed class DialogueTemplate
             parts[index] = op switch
             {
                 TextOp => new TextPart(ReadString(data, ref offset)),
-                PlayerNameOp => PlayerNamePart.Instance,
+                PlayerNameOp => new PlayerNamePart(ReadByte(data, ref offset, "player name part")),
                 GenderOp => ReadGenderPart(data, ref offset),
                 _ => throw new InvalidOperationException($"Unsupported dialogue template op: {op}."),
             };
@@ -157,12 +157,15 @@ public sealed class DialogueTemplate
             => builder.Append(value);
     }
 
-    private sealed class PlayerNamePart : DialogueTemplatePart
+    // part 0 = full name, n = nth word (same as the game's Split)
+    private sealed class PlayerNamePart(int part) : DialogueTemplatePart
     {
-        public static PlayerNamePart Instance { get; } = new();
-
         public override void AppendTo(StringBuilder builder, DialogueRenderProfile profile)
-            => builder.Append(profile.PlayerName);
+        {
+            var words = profile.PlayerName.Split(' ');
+            // e.g. only a first name is set, show it as is
+            builder.Append(part > 0 && part <= words.Length ? words[part - 1] : profile.PlayerName);
+        }
     }
 
     private sealed class GenderPart(DialogueTemplate female, DialogueTemplate male) : DialogueTemplatePart

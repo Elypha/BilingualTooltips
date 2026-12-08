@@ -4,6 +4,8 @@ namespace BilingualTooltips.Modules.Dialogue.Data;
 
 internal sealed class DialogueTemplateShard
 {
+    private const ushort SchemaVersion = 2;
+
     private readonly byte[] _data;
     private readonly int[] _offsets;
     private readonly int _templateBytesOffset;
@@ -19,7 +21,7 @@ internal sealed class DialogueTemplateShard
 
     public static DialogueTemplateShard Load(byte[] data, int expectedEntryCount)
     {
-        ValidateShardHeader(data, "BTT-PKG-TEMPLATE", 56);
+        ValidateShardHeader(data, "BTT-PKG-TEMPLATE", 56, SchemaVersion);
         var entryCount = ReadU32(data, 24);
         if (entryCount != expectedEntryCount)
             throw new InvalidOperationException($"Template shard count mismatch. Expected {expectedEntryCount}, got {entryCount}.");
