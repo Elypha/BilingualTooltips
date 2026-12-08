@@ -206,7 +206,7 @@ public sealed class DialogueStore
         BttLanguage targetLanguage,
         string sourceText,
         string matchKind,
-        bool isCertain) =>
+        bool matchIsCertain) =>
         new()
         {
             Key = _common.Keys[entryId],
@@ -215,7 +215,8 @@ public sealed class DialogueStore
             SourceText = sourceText,
             TargetTemplate = templateShard.GetTemplate(entryId),
             MatchKind = matchKind,
-            IsCertain = isCertain,
+            // took one branch of a condition, may not be the one the game shows
+            IsCertain = matchIsCertain && !templateShard.GuessesBranch(entryId),
         };
 
     private DialogueMatchShard GetMatchShard(BttLanguage inputLanguage)

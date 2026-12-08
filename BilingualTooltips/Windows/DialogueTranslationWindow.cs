@@ -14,7 +14,9 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
     private const float ReportLabelGap = 10f;
     private const long ReportCopiedMilliseconds = 1500;
     private const string UncertainHint =
-        "This translation may be wrong: the line may be missing from the dialogue package.\nClick to copy a report for the developer.";
+        "This translation may be wrong: the line may be missing from the dialogue package,\n" +
+        "or the plugin cannot tell which of several translations fits.\n" +
+        "Click to copy a report for the developer.";
     private const string NotFoundHint =
         "This line is missing from the dialogue package.\nClick to copy a report for the developer.";
     private const float DragHandleHeight = 24f;
