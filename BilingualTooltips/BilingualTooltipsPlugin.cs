@@ -115,6 +115,8 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
 
         // framework hooks
         // --------------------------------
+        // keep the windows in cutscenes, dialogue there gets translated too
+        Service.PluginInterface.UiBuilder.DisableCutsceneUiHide = true;
         Service.PluginInterface.UiBuilder.Draw += DrawUI;
         Service.PluginInterface.UiBuilder.OpenConfigUi += DrawConfigUI;
         Service.PluginInterface.UiBuilder.OpenMainUi += DrawMainUI;
