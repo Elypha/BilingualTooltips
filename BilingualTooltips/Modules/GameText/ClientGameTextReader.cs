@@ -40,11 +40,14 @@ internal static class ClientGameTextReader
         return sheet?.Language == requested && sheet.TryGetRow(rowId, out row);
     }
 
-    // choose item sheet just for detection
+    // choose item sheet just for detection. need to check if there are actual rows as lumina returns empty sheet even the language isn't available
     public static bool HasLanguage(BttLanguage language)
     {
         var requested = ToSheetLanguage(language);
-        return requested != SheetLanguage.None && GetSheet<Lumina.Excel.Sheets.Item>(requested)?.Language == requested;
+        return requested != SheetLanguage.None
+            && GetSheet<Lumina.Excel.Sheets.Item>(requested) is { } sheet
+            && sheet.Language == requested
+            && sheet.Count > 0;
     }
 
     private static SheetLanguage ToSheetLanguage(BttLanguage language) => language switch
