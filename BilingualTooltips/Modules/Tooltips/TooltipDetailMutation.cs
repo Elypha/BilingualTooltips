@@ -244,7 +244,7 @@ sealed unsafe class TooltipDetailMutation
             var node = (AtkResNode*)candidate;
             if (HasCapturedAncestor(node, candidateAddresses)) continue;
 
-            snapshot.NodePositions.Add(new NodePosition(candidate, node->Y));
+            snapshot.Nodes.Add(candidate);
         }
 
         return snapshot;
@@ -273,51 +273,55 @@ sealed unsafe class TooltipDetailMutation
     {
         if ((nint)addon != snapshot.AddonAddress) return;
 
-        foreach (var nodePosition in snapshot.NodePositions)
+        snapshot.Shift = shift;
+        foreach (var address in snapshot.Nodes)
         {
-            var node = (AtkResNode*)nodePosition.Address;
+            var node = (AtkResNode*)address;
             if (node == null) continue;
 
-            node->SetPositionFloat(node->X, nodePosition.Y + shift);
+            node->SetPositionFloat(node->X, node->Y + shift);
         }
 
-        var heightDelta = (ushort)MathF.Ceiling(MathF.Max(0f, shift));
+        snapshot.HeightDelta = (ushort)MathF.Ceiling(MathF.Max(0f, shift));
         if (snapshot.WindowHeight.HasValue && addon->WindowNode != null)
         {
-            addon->WindowNode->AtkResNode.SetHeight((ushort)(snapshot.WindowHeight.Value + heightDelta));
+            addon->WindowNode->AtkResNode.SetHeight((ushort)(addon->WindowNode->AtkResNode.Height + snapshot.HeightDelta));
         }
 
         var windowBackground = GetWindowBackground(addon);
         if (snapshot.WindowBackgroundHeight.HasValue && windowBackground != null)
         {
-            windowBackground->SetHeight((ushort)(snapshot.WindowBackgroundHeight.Value + heightDelta));
+            windowBackground->SetHeight((ushort)(windowBackground->Height + snapshot.HeightDelta));
         }
 
-        ClampAddonBottomToViewport(addon, snapshot, heightDelta);
+        ClampAddonBottomToViewport(addon, snapshot, snapshot.HeightDelta);
+        snapshot.AddonYDelta = addon->Y - snapshot.AddonY;
     }
 
+    // thought the game relays out the whole tooltip on every refresh, but it doesn't (e.g. cooldown ticks),
+    // so only undo our own offsets here, writing back saved values would count other plugins' lines twice
     private static void RestoreDescriptionLayout(AtkUnitBase* addon, DescriptionLayoutSnapshot snapshot)
     {
-        foreach (var nodePosition in snapshot.NodePositions)
+        foreach (var address in snapshot.Nodes)
         {
-            var node = (AtkResNode*)nodePosition.Address;
+            var node = (AtkResNode*)address;
             if (node == null) continue;
 
-            node->SetPositionFloat(node->X, nodePosition.Y);
+            node->SetPositionFloat(node->X, node->Y - snapshot.Shift);
         }
 
         if (snapshot.WindowHeight.HasValue && addon->WindowNode != null)
         {
-            addon->WindowNode->AtkResNode.SetHeight(snapshot.WindowHeight.Value);
+            addon->WindowNode->AtkResNode.SetHeight((ushort)(addon->WindowNode->AtkResNode.Height - snapshot.HeightDelta));
         }
 
         var windowBackground = GetWindowBackground(addon);
         if (snapshot.WindowBackgroundHeight.HasValue && windowBackground != null)
         {
-            windowBackground->SetHeight(snapshot.WindowBackgroundHeight.Value);
+            windowBackground->SetHeight((ushort)(windowBackground->Height - snapshot.HeightDelta));
         }
 
-        addon->SetY(snapshot.AddonY);
+        addon->SetY((short)(addon->Y - snapshot.AddonYDelta));
     }
 
     private static AtkResNode* GetWindowBackground(AtkUnitBase* addon) =>
@@ -414,8 +418,9 @@ sealed unsafe class TooltipDetailMutation
         public float DescriptionY { get; }
         public ushort? WindowHeight { get; }
         public ushort? WindowBackgroundHeight { get; }
-        public List<NodePosition> NodePositions { get; } = [];
+        public List<nint> Nodes { get; } = [];
+        public float Shift { get; set; }
+        public ushort HeightDelta { get; set; }
+        public int AddonYDelta { get; set; }
     }
-
-    private readonly record struct NodePosition(nint Address, float Y);
 }
