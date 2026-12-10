@@ -128,6 +128,7 @@ public partial class ConfigWindow
         }
 
         DrawDialogueOverlayAutoOpenRow(suffix, layout);
+        DrawDialogueOverlayAutoCloseRow(suffix, layout);
         DrawDialogueOverlayShortcutRow(suffix, layout);
     }
 
@@ -139,6 +140,17 @@ public partial class ConfigWindow
             $"{suffix}TalkDialogueOpenWindowAutomatically",
             ref _plugin.Config.TalkDialogueOpenWindowAutomatically,
             DefaultConfig.TalkDialogueOpenWindowAutomatically,
+            last: false);
+    }
+
+    private void DrawDialogueOverlayAutoCloseRow(string suffix, AlignedSettingsLayout.Scope layout)
+    {
+        DrawDialogueOverlayCheckboxChildRow(
+            layout,
+            "Close automatically",
+            $"{suffix}TalkDialogueCloseWindowAutomatically",
+            ref _plugin.Config.TalkDialogueCloseWindowAutomatically,
+            DefaultConfig.TalkDialogueCloseWindowAutomatically,
             last: false);
     }
 
@@ -720,6 +732,7 @@ public partial class ConfigWindow
         builder.AppendLine($"Enabled: {_plugin.Config.TalkDialogueEnabled}");
         builder.AppendLine($"Overlay enabled: {_plugin.Config.TalkDialogueOverlayEnabled}");
         builder.AppendLine($"Auto-open overlay: {_plugin.Config.TalkDialogueOpenWindowAutomatically}");
+        builder.AppendLine($"Auto-close overlay: {_plugin.Config.TalkDialogueCloseWindowAutomatically}");
         builder.AppendLine($"Overlay shortcut enabled: {_plugin.Config.TalkDialogueOverlayShortcutEnabled}");
         builder.AppendLine($"Version manifest URL override: {DisplayOrDash(_plugin.Config.TalkDialogueVersionManifestUrl)}");
         builder.AppendLine($"Custom package path: {DisplayOrDash(_plugin.Config.TalkDialogueDataPath)}");

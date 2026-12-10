@@ -79,6 +79,7 @@ public class BilingualTooltipsConfig : IMioConfig
     public bool TalkDialogueOverlayShowMatchWarnings = true;
     public bool TalkDialogueOverlayEnabled = true;
     public bool TalkDialogueOpenWindowAutomatically = true;
+    public bool TalkDialogueCloseWindowAutomatically = true;
     public bool TalkDialogueOverlayShortcutEnabled = false;
     public VirtualKey[] TalkDialogueOverlayShortcutHotkey = [VirtualKey.CONTROL, VirtualKey.MENU, VirtualKey.D];
 

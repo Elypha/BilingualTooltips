@@ -535,7 +535,7 @@ public sealed class DialogueHandler : IDisposable
             {
                 TalkDialogueEnabled: true,
                 TalkDialogueOverlayEnabled: true,
-                TalkDialogueOpenWindowAutomatically: true
+                TalkDialogueCloseWindowAutomatically: true
             })
         {
             _plugin.DialogueTranslationWindow.IsOpen = false;
