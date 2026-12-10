@@ -51,10 +51,12 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
     // --------------------------------
     public ConfigWindow ConfigWindow { get; init; }
     public LookupHistoryWindow LookupHistoryWindow { get; init; }
+    public SearchWindow SearchWindow { get; init; }
     public DialogueTranslationWindow DialogueTranslationWindow { get; init; }
     public WindowSystem WindowSystem = new("BilingualTooltips");
 
     private bool _lookupHistoryHotkeyIdle = true;
+    private bool _searchHotkeyIdle = true;
     private bool _dialogueOverlayHotkeyIdle = true;
 
     public BilingualTooltipsPlugin(IDalamudPluginInterface pluginInterface)
@@ -77,6 +79,7 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
                 "└ /btt → open the help page.\n" +
                 "└ /btt c|config → open the configuration window.\n" +
                 "└ /btt ml|history → open the lookup history window.\n" +
+                "└ /btt search → open the search window.\n" +
                 "└ /btt dialogue → toggle the NPC dialogue overlay."
         });
 
@@ -100,9 +103,11 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
         // --------------------------------
         ConfigWindow = new ConfigWindow(this);
         LookupHistoryWindow = new LookupHistoryWindow(this);
+        SearchWindow = new SearchWindow(this);
         DialogueTranslationWindow = new DialogueTranslationWindow(this);
         WindowSystem.AddWindow(ConfigWindow);
         WindowSystem.AddWindow(LookupHistoryWindow);
+        WindowSystem.AddWindow(SearchWindow);
         WindowSystem.AddWindow(DialogueTranslationWindow);
         DialogueHandler.StartHook();
         GameTextIpc = new GameTextIpc(this);
@@ -139,6 +144,7 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
         // windows
         ConfigWindow.Dispose();
         LookupHistoryWindow.Dispose();
+        SearchWindow.Dispose();
         LookupHistory.Flush();
         DialogueStoreProvider.Dispose();
         GameTextStoreProvider.Dispose();
@@ -221,6 +227,9 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
             case "ml" or "history":
                 LookupHistoryWindow.Toggle();
                 break;
+            case "search":
+                SearchWindow.Toggle();
+                break;
             case "dialogue" or "dialog":
                 if (CanToggleDialogueOverlay) DialogueTranslationWindow.Toggle();
                 else Notice.Error("Turn on NPC dialogue and its overlay first.");
@@ -244,6 +253,11 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
             Config.LookupHistoryHotkey,
             ref _lookupHistoryHotkeyIdle,
             LookupHistoryWindow.Toggle);
+        ProcessShortcut(
+            Config.SearchHotkeyEnabled,
+            Config.SearchHotkey,
+            ref _searchHotkeyIdle,
+            SearchWindow.Toggle);
         ProcessShortcut(
             CanToggleDialogueOverlay && Config.TalkDialogueOverlayShortcutEnabled,
             Config.TalkDialogueOverlayShortcutHotkey,

@@ -47,6 +47,8 @@ internal static class GameTextColumns
 
     public static bool HasSheet(string sheet) => Sheets.Contains(sheet);
 
+    public static IEnumerable<GameTextColumn> WithField(string field) => All.Where(column => column.Field == field);
+
     private static GameTextColumn[] ItemColumns(bool eventItem)
     {
         var sheet = GameTextResolver.ItemSheet(eventItem);

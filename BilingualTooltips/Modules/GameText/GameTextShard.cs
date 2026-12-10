@@ -24,6 +24,17 @@ internal sealed class GameTextShard
         return _columns.TryGetValue((sheet, field), out var column) && _texts.TryGetValue((column, rowId), out text!);
     }
 
+    public IEnumerable<(string Sheet, uint RowId, string Text)> Texts(string field)
+    {
+        var sheets = _columns
+            .Where(pair => pair.Key.Field == field)
+            .ToDictionary(static pair => pair.Value, static pair => pair.Key.Sheet);
+        foreach (var ((column, rowId), text) in _texts)
+        {
+            if (sheets.TryGetValue(column, out var sheet)) yield return (sheet, rowId, text);
+        }
+    }
+
     // skip columns we don't know, newer packages can add more
     public static GameTextShard Load(byte[] data)
     {

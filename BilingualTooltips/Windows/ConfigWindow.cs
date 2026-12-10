@@ -8,12 +8,14 @@ public partial class ConfigWindow : Window, IDisposable
 {
     private const string GeneralTabName = "General";
     private const string HistoryTabName = "History";
+    private const string SearchTabName = "Search";
     private const string TooltipsTabName = "Tooltips";
     private const string GameUiTabName = "Game UI";
     private const string DialogueTabName = "NPC dialogue";
     private const string ResourcesTabName = "Resources";
     private const string HelpTabName = "Help";
     private static readonly Vector4 HistoryTabColour = Ui.HslaToDecimal(225, 1.00, 0.90);
+    private static readonly Vector4 SearchTabColour = Ui.HslaToDecimal(320, 0.70, 0.86);
     private static readonly Vector4 TooltipsTabColour = Ui.HslaToDecimal(85, 0.58, 0.76);
     private static readonly Vector4 GameUiTabColour = Ui.HslaToDecimal(135, 0.71, 0.80);
     private static readonly Vector4 DialogueTabColour = Ui.HslaToDecimal(200, 1.00, 0.84);
@@ -39,6 +41,7 @@ public partial class ConfigWindow : Window, IDisposable
         [
             new ConfigTab(GeneralTabName, DrawGeneralTab, null),
             new ConfigTab(HistoryTabName, DrawHistoryTab, HistoryTabColour),
+            new ConfigTab(SearchTabName, DrawSearchTab, SearchTabColour),
             new ConfigTab(TooltipsTabName, DrawTooltipsTab, TooltipsTabColour),
             new ConfigTab(GameUiTabName, DrawGameUiTab, GameUiTabColour),
             new ConfigTab(DialogueTabName, DrawDialogueTab, DialogueTabColour),

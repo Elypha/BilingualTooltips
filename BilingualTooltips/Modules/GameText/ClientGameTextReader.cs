@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Lumina.Excel;
+using Lumina.Excel.Exceptions;
 using Lumina.Text.ReadOnly;
 using SheetLanguage = Lumina.Data.Language;
 
@@ -75,6 +76,18 @@ internal static class ClientGameTextReader
     {
         row = default;
         return GetSheet<T>(SheetLanguage.None)?.TryGetRow(rowId, out row) == true;
+    }
+
+    public static uint[] RowIds(string sheet)
+    {
+        try
+        {
+            return [.. Service.Data.Excel.GetSheet<RawRow>(null, sheet).Select(static row => row.RowId)];
+        }
+        catch (SheetNotFoundException)
+        {
+            return [];
+        }
     }
 
     private static ExcelSheet<T>? GetSheet<T>(SheetLanguage language) where T : struct, IExcelRow<T> =>

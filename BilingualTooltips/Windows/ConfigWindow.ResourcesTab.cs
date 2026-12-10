@@ -4,6 +4,7 @@ using BilingualTooltips.Modules.GameText;
 using BilingualTooltips.Modules.Ipc;
 using BilingualTooltips.Modules.Lookup;
 using BilingualTooltips.Modules.Package;
+using BilingualTooltips.Modules.Search;
 using Dalamud.Interface.Components;
 using Miosuke.Configuration;
 using Miosuke.UiHelper;
@@ -239,6 +240,7 @@ public partial class ConfigWindow
         GameTextStoreProvider.NamesConsumer => "Game UI names",
         BttLookupResolver.HistoryConsumer => "Lookup history",
         BttLookupResolver.ShowcaseConsumer => "History showcase",
+        GameTextSearch.Consumer => "Search",
         _ when consumer.StartsWith(GameTextIpc.ConsumerPrefix, StringComparison.Ordinal) => consumer[GameTextIpc.ConsumerPrefix.Length..],
         _ => consumer,
     };

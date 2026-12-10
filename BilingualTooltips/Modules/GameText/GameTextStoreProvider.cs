@@ -1,6 +1,7 @@
 using System.IO;
 using BilingualTooltips.Modules.Lookup;
 using BilingualTooltips.Modules.Package;
+using BilingualTooltips.Modules.Search;
 
 namespace BilingualTooltips.Modules.GameText;
 
@@ -35,7 +36,7 @@ public sealed class GameTextStoreProvider : IDisposable
             lock (_lock)
             {
                 return _requirements.Keys.Any(static consumer =>
-                    consumer is not (BttLookupResolver.HistoryConsumer or BttLookupResolver.ShowcaseConsumer));
+                    consumer is not (BttLookupResolver.HistoryConsumer or BttLookupResolver.ShowcaseConsumer or GameTextSearch.Consumer));
             }
         }
     }

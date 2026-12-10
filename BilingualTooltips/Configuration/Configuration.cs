@@ -29,6 +29,13 @@ public class BilingualTooltipsConfig : IMioConfig
     public VirtualKey[] LookupHistoryHotkey = [VirtualKey.CONTROL, VirtualKey.MENU, VirtualKey.H];
     public bool LookupHistoryShowcaseEnabled = true;
 
+    // search
+    // --------------------------------
+    public BttLanguage SearchSourceLanguage = BttLanguage.English;
+    public BttLanguage SearchTargetLanguage = BttLanguage.Japanese;
+    public bool SearchHotkeyEnabled = false;
+    public VirtualKey[] SearchHotkey = [VirtualKey.CONTROL, VirtualKey.MENU, VirtualKey.S];
+
     // tooltips
     // --------------------------------
     public BttLanguage LanguageItemTooltipName = BttLanguage.Japanese;
