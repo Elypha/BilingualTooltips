@@ -71,7 +71,7 @@ public static class GameTextResolver
             ActionTextKind.DeepDungeonItem,
             static (id, language) => ReadClientText<DeepDungeonItem>(id, language, static row => row.Name),
             static (id, language) => ReadClientText<DeepDungeonItem>(id, language, static row => row.Tooltip)),
-        // extra deep-dungeon and Bozja/Zadnor special tooltip sources, pending test
+        // extra deep-dungeon, Bozja/Zadnor, Eureka and Occult Crescent tooltip sources, pending test
         [DetailKind.DeepDungeonEquipment] = new(
             static action => action.ActionId,
             ActionTextKind.DeepDungeonEquipment,
@@ -100,6 +100,16 @@ public static class GameTextResolver
         [DetailKind.MYCTemporaryItem] = new(
             static action => action.ActionId,
             ActionTextKind.MycTemporaryItem,
+            static (id, language) => ReadClientText<Lumina.Excel.Sheets.Action>(id, language, static row => row.Name),
+            static (id, language) => ReadClientText<ActionTransient>(id, language, static row => row.Description)),
+        [DetailKind.EurekaMagiaAction] = new(
+            static action => action.ActionId,
+            ActionTextKind.Action,
+            static (id, language) => ReadClientText<Lumina.Excel.Sheets.Action>(id, language, static row => row.Name),
+            static (id, language) => ReadClientText<ActionTransient>(id, language, static row => row.Description)),
+        [DetailKind.PhantomAction] = new(
+            static action => action.ActionId,
+            ActionTextKind.Action,
             static (id, language) => ReadClientText<Lumina.Excel.Sheets.Action>(id, language, static row => row.Name),
             static (id, language) => ReadClientText<ActionTransient>(id, language, static row => row.Description)),
     };
@@ -138,6 +148,11 @@ public static class GameTextResolver
         if (kind == DetailKind.MYCTemporaryItem)
         {
             if (!TryGetMycActionId(id, language, out id)) return false;
+            rule = ActionRules[DetailKind.Action];
+        }
+        if (kind == DetailKind.EurekaMagiaAction)
+        {
+            if (!TryGetEurekaMagiaActionId(id, language, out id)) return false;
             rule = ActionRules[DetailKind.Action];
         }
 
@@ -276,5 +291,19 @@ public static class GameTextResolver
         actionId = rowId;
         return ClientGameTextReader.TryGetRow<Lumina.Excel.Sheets.Action>(rowId, language, out _)
             || (provider.TryGet(ActionTextKind.Action, rowId, language, out var action) && action.Name != null);
+    }
+
+    // eureka is old enough that every client has the sheet, so no package mapping like myc
+    private static bool TryGetEurekaMagiaActionId(uint rowId, BttLanguage language, out uint actionId)
+    {
+        if (ClientGameTextReader.TryGetInvariantRow<EurekaMagiaAction>(rowId, out var magiaAction))
+        {
+            actionId = magiaAction.Action.RowId;
+            return actionId != 0;
+        }
+
+        actionId = rowId;
+        return ClientGameTextReader.TryGetRow<Lumina.Excel.Sheets.Action>(rowId, language, out _)
+            || (BilingualTooltipsPlugin.P.ActionTextStoreProvider.TryGet(ActionTextKind.Action, rowId, language, out var action) && action.Name != null);
     }
 }
