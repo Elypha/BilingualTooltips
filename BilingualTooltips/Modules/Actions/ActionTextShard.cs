@@ -18,6 +18,7 @@ internal enum ActionTextKind : uint
     DeepDungeonDemiclone,
     DeepDungeon4GimmickEffect,
     MycTemporaryItem,
+    MkdTrait,
 }
 
 internal readonly record struct ActionText(string? Name, string? Description, uint MappedAction);
@@ -51,7 +52,7 @@ internal sealed class ActionTextShard
             var id = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(offset + 4, 4));
             var flags = DialogueBinaryPrimitives.ReadU32(data, offset + 8);
             var mappedAction = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(offset + 12, 4));
-            if (kind is < ActionTextKind.Action or > ActionTextKind.MycTemporaryItem
+            if (kind is < ActionTextKind.Action or > ActionTextKind.MkdTrait
                 || kind < previousKind
                 || (kind == previousKind && id <= previousId))
                 throw new InvalidOperationException("Invalid action text row identity.");

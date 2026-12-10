@@ -112,6 +112,11 @@ public static class GameTextResolver
             ActionTextKind.Action,
             static (id, language) => ReadClientText<Lumina.Excel.Sheets.Action>(id, language, static row => row.Name),
             static (id, language) => ReadClientText<ActionTransient>(id, language, static row => row.Description)),
+        [DetailKind.MKDTrait] = new(
+            static action => action.ActionId,
+            ActionTextKind.MkdTrait,
+            static (id, language) => ReadClientText<MKDTrait>(id, language, static row => row.Name),
+            static (id, language) => ReadClientText<MKDTrait>(id, language, static row => row.Description)),
     };
 
     // action and item tooltips
