@@ -33,7 +33,7 @@ public partial class ConfigWindow : Window, IDisposable
         // ImGuiWindowFlags.NoScrollWithMouse
     )
     {
-        Size = new Vector2(720, 480);
+        Size = new Vector2(550, 700);
         SizeCondition = ImGuiCond.FirstUseEver;
 
         _plugin = plugin;
