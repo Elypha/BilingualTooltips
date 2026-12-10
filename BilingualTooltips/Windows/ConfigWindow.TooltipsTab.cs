@@ -76,7 +76,7 @@ public partial class ConfigWindow
             {
                 _plugin.Config.LanguageItemTooltipName = value;
                 _plugin.Config.Save();
-                _plugin.ItemTextStoreProvider.UpdateLanguages();
+                UpdateGameTextLanguages();
                 if (value == BttLanguage.Off)
                 {
                     _plugin.TooltipHandler.ReleaseCurrent(TooltipDetailAddon.ItemDetail, TooltipDetailParts.Name);
@@ -94,7 +94,7 @@ public partial class ConfigWindow
             {
                 _plugin.Config.LanguageItemTooltipDescription = value;
                 _plugin.Config.Save();
-                _plugin.ItemTextStoreProvider.UpdateLanguages();
+                UpdateGameTextLanguages();
                 if (value == BttLanguage.Off)
                 {
                     _plugin.TooltipHandler.ReleaseCurrent(TooltipDetailAddon.ItemDetail, TooltipDetailParts.Description);
@@ -102,13 +102,6 @@ public partial class ConfigWindow
             },
             managed: true,
             includePackageLanguages: true);
-
-        layout.BeginRow("Resource package", Ui.ColourWhiteDim);
-        using (SettingsControls.PushManagedControlBackground(true))
-        {
-            if (ImGui.Button($"Manage resources{suffix}ItemResources")) OpenDialogueResources();
-        }
-        ImGui.TextWrapped(_plugin.ItemTextStoreProvider.Status);
     }
 
     private void DrawActionTooltipSettings(string suffix, AlignedSettingsLayout.Scope layout)
@@ -130,7 +123,7 @@ public partial class ConfigWindow
             {
                 _plugin.Config.LanguageActionTooltipName = value;
                 _plugin.Config.Save();
-                _plugin.ActionTextStoreProvider.UpdateLanguages();
+                UpdateGameTextLanguages();
                 if (value == BttLanguage.Off)
                 {
                     _plugin.TooltipHandler.ReleaseCurrent(TooltipDetailAddon.ActionDetail, TooltipDetailParts.Name);
@@ -148,7 +141,7 @@ public partial class ConfigWindow
             {
                 _plugin.Config.LanguageActionTooltipDescription = value;
                 _plugin.Config.Save();
-                _plugin.ActionTextStoreProvider.UpdateLanguages();
+                UpdateGameTextLanguages();
                 if (value == BttLanguage.Off)
                 {
                     _plugin.TooltipHandler.ReleaseCurrent(TooltipDetailAddon.ActionDetail, TooltipDetailParts.Description);
@@ -156,13 +149,6 @@ public partial class ConfigWindow
             },
             managed: true,
             includePackageLanguages: true);
-
-        layout.BeginRow("Resource package", Ui.ColourWhiteDim);
-        using (SettingsControls.PushManagedControlBackground(true))
-        {
-            if (ImGui.Button($"Manage resources{suffix}ActionResources")) OpenDialogueResources();
-        }
-        ImGui.TextWrapped(_plugin.ActionTextStoreProvider.Status);
     }
 
     private void DrawTooltipAppearanceSettings(string suffix, AlignedSettingsLayout.Scope layout)

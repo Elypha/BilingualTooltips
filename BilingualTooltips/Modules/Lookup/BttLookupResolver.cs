@@ -30,37 +30,27 @@ public sealed class BttLookupResolver
     {
         if (_consumers.TryGetValue(consumer, out var current) && current == kind) return;
         _consumers[consumer] = kind;
-        foreach (var source in new[] { BttLookupKind.Item, BttLookupKind.Action, BttLookupKind.Content })
+        if (kind == BttLookupKind.NpcDialogue)
         {
-            var provider = ProviderFor(source)!;
-            if (source == kind) provider.SetRequirement(consumer, BttLanguageExtensions.AllLanguages);
-            else provider.ClearRequirement(consumer);
+            _plugin.GameTextStoreProvider.ClearRequirement(consumer);
+            _plugin.DialogueStoreProvider.SetRequirement(consumer, DialogueRequirement);
+            return;
         }
 
-        if (kind == BttLookupKind.NpcDialogue) _plugin.DialogueStoreProvider.SetRequirement(consumer, DialogueRequirement);
-        else _plugin.DialogueStoreProvider.ClearRequirement(consumer);
+        _plugin.GameTextStoreProvider.SetRequirement(consumer, BttLanguageExtensions.AllLanguages);
+        _plugin.DialogueStoreProvider.ClearRequirement(consumer);
     }
 
     public void ClearRequirement(string consumer)
     {
         if (!_consumers.Remove(consumer)) return;
-        _plugin.ItemTextStoreProvider.ClearRequirement(consumer);
-        _plugin.ActionTextStoreProvider.ClearRequirement(consumer);
-        _plugin.ContentTextStoreProvider.ClearRequirement(consumer);
+        _plugin.GameTextStoreProvider.ClearRequirement(consumer);
         _plugin.DialogueStoreProvider.ClearRequirement(consumer);
     }
 
     public int Generation(BttLookupKind kind) => kind == BttLookupKind.NpcDialogue
         ? _plugin.DialogueStoreProvider.Generation
-        : ProviderFor(kind)?.Generation ?? 0;
-
-    private IGameTextStoreProvider? ProviderFor(BttLookupKind kind) => kind switch
-    {
-        BttLookupKind.Item => _plugin.ItemTextStoreProvider,
-        BttLookupKind.Action => _plugin.ActionTextStoreProvider,
-        BttLookupKind.Content => _plugin.ContentTextStoreProvider,
-        _ => null,
-    };
+        : _plugin.GameTextStoreProvider.Generation;
 
     private BttLookupResolvedItem ResolveItem(BttLookupKey key)
     {
@@ -69,7 +59,7 @@ public sealed class BttLookupResolver
 
         var lines = BttLanguageExtensions.AllLanguages
             .Select(language =>
-                ResolveGameTextLine(BttLookupKind.Item, language, () => GameTextResolver.TryGetItemTooltip(itemId, language, out var text)
+                ResolveGameTextLine(language, () => GameTextResolver.TryGetItemTooltip(itemId, language, out var text)
                     ? text
                     : null))
             .ToArray();
@@ -89,7 +79,7 @@ public sealed class BttLookupResolver
 
         var lines = BttLanguageExtensions.AllLanguages
             .Select(language =>
-                ResolveGameTextLine(BttLookupKind.Action, language, () => GameTextResolver.TryGetActionTooltip(action, language, out var text)
+                ResolveGameTextLine(language, () => GameTextResolver.TryGetActionTooltip(action, language, out var text)
                     ? text
                     : null))
             .ToArray();
@@ -102,7 +92,6 @@ public sealed class BttLookupResolver
     }
 
     private BttLookupResolvedLine ResolveGameTextLine(
-        BttLookupKind kind,
         BttLanguage language,
         Func<GameTextResolver.TooltipText?> resolve)
     {
@@ -110,11 +99,11 @@ public sealed class BttLookupResolver
         {
             var text = resolve();
             if (text == null)
-                return UnavailableGameTextLine(kind, language);
+                return UnavailableGameTextLine(language);
 
             var body = BttLookupDisplay.JoinNameAndDescription(text.Value.Name, text.Value.Description);
             return string.IsNullOrWhiteSpace(body)
-                ? UnavailableGameTextLine(kind, language)
+                ? UnavailableGameTextLine(language)
                 : new BttLookupResolvedLine(language, body, true);
         }
         catch
@@ -123,9 +112,9 @@ public sealed class BttLookupResolver
         }
     }
 
-    private BttLookupResolvedLine UnavailableGameTextLine(BttLookupKind kind, BttLanguage language)
+    private BttLookupResolvedLine UnavailableGameTextLine(BttLanguage language)
     {
-        var message = ProviderFor(kind)?.GetState(language) switch
+        var message = _plugin.GameTextStoreProvider.GetState(language) switch
         {
             GameTextLoadState.Loading => BttLookupDisplay.GameTextDataLoadingMessage,
             GameTextLoadState.PackageMissing => BttLookupDisplay.NoGameTextPackageMessage,
@@ -141,7 +130,7 @@ public sealed class BttLookupResolver
             return BttLookupDisplay.Unavailable(key, BttLookupDisplay.InvalidContentKeyMessage);
 
         var lines = BttLanguageExtensions.AllLanguages
-            .Select(language => ResolveGameTextLine(BttLookupKind.Content, language, () => GameTextResolver.TryGetContentName(content, language, out var name)
+            .Select(language => ResolveGameTextLine(language, () => GameTextResolver.TryGetContentName(content, language, out var name)
                 ? new GameTextResolver.TooltipText(name, string.Empty)
                 : null))
             .ToArray();
@@ -183,7 +172,7 @@ public sealed class BttLookupResolver
             {
                 var message = _plugin.DialogueStoreProvider.IsPreparing
                     ? BttLookupDisplay.DialogueDataLoadingMessage
-                    : BttLookupDisplay.NoDialoguePackageInstalledMessage;
+                    : BttLookupDisplay.NoDialogueDataMessage;
                 return new BttLookupResolvedLine(language, message, false);
             }
 

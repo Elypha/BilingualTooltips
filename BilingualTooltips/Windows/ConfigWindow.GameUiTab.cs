@@ -36,7 +36,7 @@ public partial class ConfigWindow
                 {
                     _plugin.Config.GameUiNameLanguage = value;
                     _plugin.Config.Save();
-                    _plugin.ContentTextStoreProvider.UpdateLanguages();
+                    UpdateGameTextLanguages();
                     if (value == BttLanguage.Off)
                     {
                         _plugin.ContentsHandler.ReleaseJournalDetail();
@@ -77,7 +77,7 @@ public partial class ConfigWindow
                 {
                     _plugin.Config.CosmicMissionNameLanguage = value;
                     _plugin.Config.Save();
-                    _plugin.ContentTextStoreProvider.UpdateLanguages();
+                    UpdateGameTextLanguages();
                     if (value == BttLanguage.Off)
                     {
                         _plugin.CosmicMissionsHandler.ReleaseAllCurrent();
@@ -85,13 +85,6 @@ public partial class ConfigWindow
                 },
                 managed: true,
                 includePackageLanguages: true);
-
-            layout.BeginRow("Resource package", Ui.ColourWhiteDim);
-            using (SettingsControls.PushManagedControlBackground(true))
-            {
-                if (ImGui.Button($"Manage resources{suffix}ContentResources")) OpenDialogueResources();
-            }
-            ImGui.TextWrapped(_plugin.ContentTextStoreProvider.Status);
         }
     }
 

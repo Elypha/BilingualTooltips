@@ -11,11 +11,13 @@ public partial class ConfigWindow : Window, IDisposable
     private const string TooltipsTabName = "Tooltips";
     private const string GameUiTabName = "Game UI";
     private const string DialogueTabName = "NPC dialogue";
+    private const string ResourcesTabName = "Resources";
     private const string HelpTabName = "Help";
     private static readonly Vector4 HistoryTabColour = Ui.HslaToDecimal(225, 1.00, 0.90);
     private static readonly Vector4 TooltipsTabColour = Ui.HslaToDecimal(85, 0.58, 0.76);
     private static readonly Vector4 GameUiTabColour = Ui.HslaToDecimal(135, 0.71, 0.80);
     private static readonly Vector4 DialogueTabColour = Ui.HslaToDecimal(200, 1.00, 0.84);
+    private static readonly Vector4 ResourcesTabColour = Ui.HslaToDecimal(270, 0.80, 0.86);
     private static readonly Vector4 HelpTabColour = Ui.HslaToDecimal(39, 1.00, 0.82);
     private static readonly BilingualTooltipsConfig DefaultConfig = new();
 
@@ -45,9 +47,9 @@ public partial class ConfigWindow : Window, IDisposable
         GC.SuppressFinalize(this);
     }
 
-    public void OpenDialogueResources()
+    public void OpenResources()
     {
-        _requestedTabName = DialogueTabName;
+        _requestedTabName = ResourcesTabName;
         IsOpen = true;
     }
 
@@ -85,9 +87,12 @@ public partial class ConfigWindow : Window, IDisposable
     {
         UpdateGeneralShowcaseRequirement();
         float padding = 0.8f;
+        // take the request first, one made while drawing the tabs applies on the next frame
+        var requestedTabName = _requestedTabName;
+        _requestedTabName = null;
         DrawConfigTabBar(
             $"###{Name}[ConfigTabs]",
-            _requestedTabName,
+            requestedTabName,
             ImGuiTabBarFlags.None,
             [
                 new ConfigTab(GeneralTabName, () => DrawGeneralTab(padding), null, true),
@@ -95,9 +100,15 @@ public partial class ConfigWindow : Window, IDisposable
                 new ConfigTab(TooltipsTabName, () => DrawTooltipsTab(padding), TooltipsTabColour, true),
                 new ConfigTab(GameUiTabName, () => DrawGameUiTab(padding), GameUiTabColour, true),
                 new ConfigTab(DialogueTabName, () => DrawDialogueTab(padding), DialogueTabColour, true),
+                new ConfigTab(ResourcesTabName, () => DrawResourcesTab(padding), ResourcesTabColour, true),
                 new ConfigTab(HelpTabName, () => DrawHelpTab(padding), HelpTabColour, true),
             ]);
-        _requestedTabName = null;
+    }
+
+    private void UpdateGameTextLanguages()
+    {
+        _plugin.GameTextStoreProvider.UpdateLanguages();
+        _plugin.PackageHandler.OnUsageChanged();
     }
 
     private AlignedSettingsLayout.Scope BeginSettingsLayout(string id, float fallbackLabelWidth) =>

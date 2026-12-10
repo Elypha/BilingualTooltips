@@ -1,11 +1,9 @@
-using System.Buffers.Binary;
-using static BilingualTooltips.Modules.Dialogue.Data.DialogueBinaryPrimitives;
+using BilingualTooltips.Modules.Package;
 
 namespace BilingualTooltips.Modules.Dialogue.Data;
 
 internal sealed class DialogueMatchShard
 {
-    private const ushort SchemaVersion = 2;
     private const uint HoleFlag = 0x80000000;
 
     private readonly Dictionary<string, int[]> _exactIndex;
@@ -17,47 +15,35 @@ internal sealed class DialogueMatchShard
         _patterns = patterns;
     }
 
-    public static DialogueMatchShard Load(byte[] data, int expectedEntryCount)
+    // a language the package doesn't have
+    public static DialogueMatchShard Empty { get; } = new([], []);
+
+    public static DialogueMatchShard Load(byte[] data, int entryCount)
     {
-        ValidateShardHeader(data, "BTT-PKG-MATCHIDX", 96, SchemaVersion);
-        var entryCount = ReadU32(data, 24);
-        if (entryCount != expectedEntryCount)
-            throw new InvalidOperationException($"Match shard count mismatch. Expected {expectedEntryCount}, got {entryCount}.");
+        var reader = new PackageReader(data);
+        if (reader.Count() != entryCount)
+            throw new InvalidOperationException("Match shard and entries have different entry counts.");
 
-        var exactCount = ReadU32(data, 28);
-        var exactCandidateCount = ReadU32(data, 32);
-        var patternCount = ReadU32(data, 36);
-        var exactRowsOffset = CheckedOffset(data, ReadU64(data, 40));
-        var exactCandidatesOffset = CheckedOffset(data, ReadU64(data, 48));
-        var patternRowsOffset = CheckedOffset(data, ReadU64(data, 56));
-        var patternSegmentsOffset = CheckedOffset(data, ReadU64(data, 64));
-        var patternSegmentCount = ReadU32(data, 72);
-        var stringCount = ReadU32(data, 76);
-        var stringOffsetsOffset = CheckedOffset(data, ReadU64(data, 80));
-        var stringBytesOffset = CheckedOffset(data, ReadU64(data, 88));
-        ValidateRange(data, exactRowsOffset, checked(exactCount * 12), "match shard exact rows");
-        ValidateRange(data, exactCandidatesOffset, checked(exactCandidateCount * 4), "match shard exact candidates");
-        ValidateRange(data, patternRowsOffset, checked(patternCount * 16), "match shard pattern rows");
-        ValidateRange(data, patternSegmentsOffset, checked(patternSegmentCount * 4), "match shard pattern segments");
-        ValidateRange(data, stringOffsetsOffset, checked((stringCount + 1) * 8), "match shard string offsets");
-        var strings = ReadStringPool(
-            data,
-            stringCount,
-            stringOffsetsOffset,
-            stringBytesOffset,
-            data.Length - stringBytesOffset);
+        var stringCount = reader.Count();
+        var exactCount = reader.Count();
+        var candidateCount = reader.Count();
+        var patternCount = reader.Count();
+        var segmentCount = reader.Count();
+        var stringLengths = reader.Counts(stringCount);
+        var exactRows = ReadPairs(ref reader, exactCount);
+        var candidates = reader.Counts(candidateCount);
+        var patternRows = ReadPairs(ref reader, patternCount);
+        var segments = new uint[segmentCount];
+        for (var index = 0; index < segmentCount; index++)
+        {
+            segments[index] = reader.U32();
+        }
 
-        var exactCandidates = ReadExactCandidates(data, exactCandidatesOffset, exactCandidateCount, expectedEntryCount);
-        var exactIndex = ReadExactIndex(data, exactRowsOffset, exactCount, exactCandidates, strings);
-        var patterns = ReadPatterns(
-            data,
-            patternRowsOffset,
-            patternCount,
-            patternSegmentsOffset,
-            patternSegmentCount,
-            strings,
-            expectedEntryCount);
+        var strings = reader.Utf8s(stringLengths);
+        reader.End();
 
+        var exactIndex = ReadExactIndex(exactRows, candidates, strings, entryCount);
+        var patterns = ReadPatterns(patternRows, segments, strings, entryCount);
         return new DialogueMatchShard(exactIndex, patterns);
     }
 
@@ -74,104 +60,89 @@ internal sealed class DialogueMatchShard
         }
     }
 
-    private static int[] ReadExactCandidates(
-        byte[] data,
-        int exactCandidatesOffset,
-        int exactCandidateCount,
-        int expectedEntryCount)
+    private static (int Id, int Count)[] ReadPairs(ref PackageReader reader, int count)
     {
-        var exactCandidates = new int[exactCandidateCount];
-        for (var index = 0; index < exactCandidates.Length; index++)
+        var pairs = new (int, int)[count];
+        for (var index = 0; index < count; index++)
         {
-            var entryId = ReadU32(data, exactCandidatesOffset + index * 4);
-            if (entryId >= expectedEntryCount)
-                throw new InvalidOperationException("Match shard exact candidate entry id is out of range.");
-
-            exactCandidates[index] = entryId;
+            pairs[index] = (reader.Count(), reader.Count());
         }
 
-        return exactCandidates;
+        return pairs;
     }
 
+    // each row takes the next candidates in order
     private static Dictionary<string, int[]> ReadExactIndex(
-        byte[] data,
-        int exactRowsOffset,
-        int exactCount,
-        int[] exactCandidates,
-        string[] strings)
+        (int TextString, int Count)[] rows,
+        int[] candidates,
+        string[] strings,
+        int entryCount)
     {
-        var exactIndex = new Dictionary<string, int[]>(StringComparer.Ordinal);
-        for (var index = 0; index < exactCount; index++)
+        var exactIndex = new Dictionary<string, int[]>(rows.Length, StringComparer.Ordinal);
+        var next = 0;
+        foreach (var (textString, count) in rows)
         {
-            var offset = exactRowsOffset + index * 12;
-            var text = ReadStringById(strings, ReadU32(data, offset), "match exact text");
-            var start = ReadU32(data, offset + 4);
-            var count = ReadU32(data, offset + 8);
-            if (count > exactCandidates.Length || start > exactCandidates.Length - count)
-                throw new InvalidOperationException("Match shard exact candidate range escapes the candidate table.");
+            var rowCandidates = candidates.AsSpan(next, count).ToArray();
+            next += count;
+            if (rowCandidates.Any(entryId => entryId >= entryCount))
+                throw new InvalidOperationException("Match shard candidate is not an entry.");
 
-            var candidates = new int[count];
-            for (var candidateIndex = 0; candidateIndex < count; candidateIndex++)
-            {
-                candidates[candidateIndex] = exactCandidates[start + candidateIndex];
-            }
-
-            exactIndex[text] = candidates;
+            exactIndex[strings[textString]] = rowCandidates;
         }
 
+        if (next != candidates.Length)
+            throw new InvalidOperationException("Match shard has candidates no row uses.");
         return exactIndex;
     }
 
+    // each pattern takes the next segments in order
     private static DialoguePattern[] ReadPatterns(
-        byte[] data,
-        int patternRowsOffset,
-        int patternCount,
-        int patternSegmentsOffset,
-        int patternSegmentCount,
+        (int EntryId, int Count)[] rows,
+        uint[] segments,
         string[] strings,
-        int expectedEntryCount)
+        int entryCount)
     {
-        var patterns = new DialoguePattern[patternCount];
+        var patterns = new List<DialoguePattern>(rows.Length);
         var literals = new List<string>();
         var gaps = new List<DialogueHoles>();
-        for (var index = 0; index < patternCount; index++)
+        var next = 0;
+        foreach (var (entryId, count) in rows)
         {
-            var offset = patternRowsOffset + index * 16;
-            var entryId = ReadU32(data, offset);
-            var segmentStart = ReadU32(data, offset + 4);
-            var segmentCount = ReadU16(data, offset + 8);
-            var literalLength = ReadU32(data, offset + 12);
-            if (entryId >= expectedEntryCount)
-                throw new InvalidOperationException("Match shard pattern entry id is out of range.");
-
-            if (segmentCount > patternSegmentCount || segmentStart > patternSegmentCount - segmentCount)
-                throw new InvalidOperationException("Match shard pattern segment range escapes the segment table.");
+            if (entryId >= entryCount)
+                throw new InvalidOperationException("Match shard pattern is not an entry.");
 
             literals.Clear();
             gaps.Clear();
             var gap = default(DialogueHoles);
-            for (var segmentIndex = 0; segmentIndex < segmentCount; segmentIndex++)
+            var newerHole = false;
+            foreach (var segment in segments.AsSpan(next, count))
             {
-                var segmentOffset = patternSegmentsOffset + (segmentStart + segmentIndex) * 4;
-                var segment = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(segmentOffset, 4));
                 if ((segment & HoleFlag) != 0)
                 {
-                    gap = gap.With((DialogueHoleKind)(segment & ~HoleFlag));
+                    var kind = (DialogueHoleKind)(segment & ~HoleFlag);
+                    if (Enum.IsDefined(kind)) gap = gap.With(kind);
+                    else newerHole = true;
                     continue;
                 }
 
                 gaps.Add(gap);
                 gap = default;
-                literals.Add(ReadStringById(strings, (int)segment, "match pattern literal"));
+                literals.Add(strings[segment]);
             }
 
+            next += count;
             gaps.Add(gap);
-            if (literals.Count == 0 || literals.Sum(literal => literal.Length) != literalLength)
-                throw new InvalidOperationException("Match shard pattern literal length does not match its segments.");
+            if (literals.Count == 0)
+                throw new InvalidOperationException("Match shard pattern has no literal text.");
 
-            patterns[index] = new DialoguePattern(entryId, literals.ToArray(), gaps.ToArray(), literalLength);
+            // unknown hole kind from a newer package, can't tell how long it is so skip the pattern
+            if (newerHole) continue;
+
+            patterns.Add(new DialoguePattern(entryId, literals.ToArray(), gaps.ToArray(), literals.Sum(static literal => literal.Length)));
         }
 
-        return patterns;
+        if (next != segments.Length)
+            throw new InvalidOperationException("Match shard has segments no pattern uses.");
+        return patterns.ToArray();
     }
 }

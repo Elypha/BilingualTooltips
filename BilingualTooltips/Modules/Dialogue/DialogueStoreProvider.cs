@@ -1,5 +1,6 @@
 using System.IO;
 using BilingualTooltips.Modules.Dialogue.Data;
+using BilingualTooltips.Modules.Package;
 
 namespace BilingualTooltips.Modules.Dialogue;
 
@@ -12,8 +13,7 @@ public sealed class DialogueStoreProvider : IDisposable
     private readonly Dictionary<string, DialogueShardRequirement> _requirements = new(StringComparer.Ordinal);
 
     private DialogueStore? _store;
-    private string _storeManifestPath = "";
-    private DateTime _storeManifestLastWriteUtc;
+    private DateTime _storeInstalledAt;
     private int _version;
     private int _preparedVersion = -1;
     private int _generation;
@@ -27,11 +27,7 @@ public sealed class DialogueStoreProvider : IDisposable
         _plugin = plugin;
     }
 
-    public string Status => _status;
     public int Generation => Volatile.Read(ref _generation);
-    public string PackageSummary => GetLoadedStore()?.PackageSummary ?? "";
-    public string DataPath => GetLoadedStore()?.DataPath ?? "";
-    public bool IsStoreLoaded => GetLoadedStore() != null;
 
     public bool IsPreparing
     {
@@ -97,6 +93,33 @@ public sealed class DialogueStoreProvider : IDisposable
         StartPrepareIfNeeded();
     }
 
+    public IReadOnlyList<LoadedData> Loaded()
+    {
+        lock (_lock)
+        {
+            if (_requirements.Count == 0) return [];
+
+            var rows = new List<LoadedData> { new("Dialogue entries", null, _store != null ? "Loaded" : _status, _requirements.Keys.ToArray()) };
+            foreach (var language in BttLanguageExtensions.AllLanguages)
+            {
+                AddShard("Dialogue matching", language, _store?.HasMatchShard(language) == true, static requirement => requirement.MatchShards);
+            }
+
+            foreach (var language in BttLanguageExtensions.AllLanguages)
+            {
+                AddShard("Dialogue text", language, _store?.HasTemplateShard(language) == true, static requirement => requirement.TemplateShards);
+            }
+
+            return rows;
+
+            void AddShard(string data, BttLanguage language, bool loaded, Func<DialogueShardRequirement, IReadOnlySet<BttLanguage>> shards)
+            {
+                var usedBy = _requirements.Where(pair => shards(pair.Value).Contains(language)).Select(pair => pair.Key).ToArray();
+                if (usedBy.Length > 0) rows.Add(new LoadedData(data, language, loaded ? "Loaded" : _status, usedBy));
+            }
+        }
+    }
+
     public bool TryGetStore(DialogueShardRequirement requirement, out DialogueStore store)
     {
         lock (_lock)
@@ -121,14 +144,6 @@ public sealed class DialogueStoreProvider : IDisposable
             _prepareCancellationTokenSource?.Cancel();
             _requirements.Clear();
             DropStoreLocked("Not loaded");
-        }
-    }
-
-    private DialogueStore? GetLoadedStore()
-    {
-        lock (_lock)
-        {
-            return _store;
         }
     }
 
@@ -161,8 +176,7 @@ public sealed class DialogueStoreProvider : IDisposable
             {
                 DialogueShardRequirement requirement;
                 DialogueStore? currentStore;
-                string currentManifestPath;
-                DateTime currentManifestLastWriteUtc;
+                DateTime currentInstalledAt;
                 int version;
 
                 lock (_lock)
@@ -177,31 +191,27 @@ public sealed class DialogueStoreProvider : IDisposable
                     }
 
                     currentStore = _store;
-                    currentManifestPath = _storeManifestPath;
-                    currentManifestLastWriteUtc = _storeManifestLastWriteUtc;
+                    currentInstalledAt = _storeInstalledAt;
                     _status = currentStore == null ? "Loading data" : "Preparing data";
                 }
 
-                if (!DialogueStore.TryResolveDataPath(_plugin.Config.TalkDialogueDataPath, out var dataPath, out var reason))
+                var installed = File.Exists(PackagePaths.InstalledInfo);
+                var installedAt = installed ? File.GetLastWriteTimeUtc(PackagePaths.InstalledInfo) : default;
+                var store = !installed ? null
+                    : currentStore != null && currentInstalledAt == installedAt ? currentStore
+                    : DialogueStore.Load();
+                if (store == null)
                 {
                     lock (_lock)
                     {
                         if (version != _version) continue;
 
-                        DropStoreLocked(reason);
+                        DropStoreLocked(installed ? "No dialogue in the resource package" : "No resource package installed");
                         _preparedVersion = version;
                     }
 
                     return;
                 }
-
-                var manifestPath = Path.GetFullPath(dataPath);
-                var manifestLastWriteUtc = File.GetLastWriteTimeUtc(manifestPath);
-                var store = currentStore != null
-                    && string.Equals(currentManifestPath, manifestPath, StringComparison.OrdinalIgnoreCase)
-                    && currentManifestLastWriteUtc == manifestLastWriteUtc
-                        ? currentStore
-                        : new DialogueStore(manifestPath);
 
                 cancellationToken.ThrowIfCancellationRequested();
                 store.PrepareShards(requirement, cancellationToken);
@@ -213,8 +223,7 @@ public sealed class DialogueStoreProvider : IDisposable
 
                     store.TrimTo(requirement);
                     _store = store;
-                    _storeManifestPath = manifestPath;
-                    _storeManifestLastWriteUtc = manifestLastWriteUtc;
+                    _storeInstalledAt = installedAt;
                     _status = $"Loaded {store.EntryCount:N0} entries";
                     _preparedVersion = version;
                     AdvanceGenerationLocked();
@@ -252,8 +261,7 @@ public sealed class DialogueStoreProvider : IDisposable
     private void DropStoreLocked(string status)
     {
         _store = null;
-        _storeManifestPath = "";
-        _storeManifestLastWriteUtc = default;
+        _storeInstalledAt = default;
         _status = status;
         AdvanceGenerationLocked();
     }

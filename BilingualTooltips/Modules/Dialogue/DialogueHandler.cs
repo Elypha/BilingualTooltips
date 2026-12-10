@@ -1,5 +1,4 @@
 using BilingualTooltips.Modules.Dialogue.Data;
-using BilingualTooltips.Modules.Dialogue.Package;
 using BilingualTooltips.Modules.GameText;
 using BilingualTooltips.Modules.Lookup;
 using Dalamud.Game.Addon.Lifecycle;
@@ -13,26 +12,10 @@ public sealed class DialogueHandler : IDisposable
 {
     private const string TalkAddonName = "Talk";
 
-    private const string DefaultVersionManifestUrl =
-        "https://ffxiv.elypha.com/assets/bilingualtooltips/latest.json";
-
     private readonly BilingualTooltipsPlugin _plugin;
-    private readonly DialoguePackageUpdater _packageUpdater = new();
-
-    private readonly Lock _operationLock = new();
-    private readonly Lock _updateCheckLock = new();
-    private readonly Lock _packageInfoLock = new();
-    private DialoguePackageInfo? _activePackageInfo;
-    private string? _activePackageInfoPath;
-    private bool _packageInfoRead;
 
     private volatile DialogueTranslationState _state = new();
-    private volatile string _dataStatus = "Not loaded";
-    private volatile string _operationName = "";
-    private volatile string _packageUpdateStatus = "Not checked";
-    private volatile string _packageFailureMessage = "";
     private volatile bool _disposed;
-    private volatile DialogueRemotePackageInfo? _remotePackageInfo;
 
     private string _lastSpeakerName = "";
     private string _lastText = "";
@@ -40,88 +23,7 @@ public sealed class DialogueHandler : IDisposable
     private int _observedStoreGeneration;
     private bool _talkAddonVisible;
 
-    private Task? _operationTask;
-    private Task? _updateCheckTask;
-    private CancellationTokenSource? _operationCancellationTokenSource;
-    private bool _unloadAfterCurrentOperation;
-
     public DialogueTranslationState State => _state;
-    public string DataStatus => IsDataOperationRunning ? _dataStatus : _plugin.DialogueStoreProvider.Status;
-    public string OperationName => _operationName;
-    public string PackageUpdateStatus => _packageUpdateStatus;
-    public string PackageFailureMessage => _packageFailureMessage;
-    public string PackageSummary => _plugin.DialogueStoreProvider.PackageSummary;
-    public string DataPath => _plugin.DialogueStoreProvider.DataPath;
-    public bool IsStoreLoaded => _plugin.DialogueStoreProvider.IsStoreLoaded;
-
-    public bool IsDataOperationRunning
-    {
-        get
-        {
-            lock (_operationLock)
-            {
-                return _operationTask is { IsCompleted: false };
-            }
-        }
-    }
-
-    public bool IsPackageUpdateCheckRunning
-    {
-        get
-        {
-            lock (_updateCheckLock)
-            {
-                return _updateCheckTask is { IsCompleted: false };
-            }
-        }
-    }
-
-    public bool CanCancelDataOperation
-    {
-        get
-        {
-            lock (_operationLock)
-            {
-                return _operationCancellationTokenSource is { IsCancellationRequested: false }
-                    && _operationTask is { IsCompleted: false };
-            }
-        }
-    }
-
-    public bool CanChangeTalkDialogueEnabled => !IsDataOperationRunning;
-    public DialoguePackageUpdateProgress PackageUpdateProgress => _packageUpdater.Progress;
-    public DialoguePackageInfo? ActivePackageInfo
-    {
-        get
-        {
-            lock (_packageInfoLock)
-            {
-                var path = _plugin.Config.TalkDialogueDataPath;
-                if (!_packageInfoRead || !string.Equals(path, _activePackageInfoPath, StringComparison.Ordinal))
-                {
-                    // the settings window reads this every frame, so cache missing packages too
-                    _activePackageInfo = DialogueStore.TryReadPackageInfo(path);
-                    _activePackageInfoPath = path;
-                    _packageInfoRead = true;
-                }
-
-                return _activePackageInfo;
-            }
-        }
-    }
-    public DialogueRemotePackageInfo? RemotePackageInfo => _remotePackageInfo;
-    public string ActivePackageManifestPath => DialoguePaths.UserActivePackageManifestPath;
-
-    public string EffectiveVersionManifestUrl
-    {
-        get
-        {
-            var overrideUrl = _plugin.Config.TalkDialogueVersionManifestUrl.Trim();
-            return string.IsNullOrWhiteSpace(overrideUrl) ? DefaultVersionManifestUrl : overrideUrl;
-        }
-    }
-
-    public bool HasVersionManifestUrl => !string.IsNullOrWhiteSpace(EffectiveVersionManifestUrl);
 
     public DialogueHandler(BilingualTooltipsPlugin plugin)
     {
@@ -166,8 +68,6 @@ public sealed class DialogueHandler : IDisposable
         Service.AddonLifecycle.RegisterListener(AddonEvent.PreDraw, TalkAddonName, TalkDrawHandler);
         Service.AddonLifecycle.RegisterListener(AddonEvent.PreHide, TalkAddonName, TalkCloseHandler);
         Service.AddonLifecycle.RegisterListener(AddonEvent.PreFinalize, TalkAddonName, TalkCloseHandler);
-        CleanStalePackageStaging();
-        CheckForPackageUpdate();
 
         if (_plugin.Config.TalkDialogueEnabled)
         {
@@ -205,11 +105,6 @@ public sealed class DialogueHandler : IDisposable
     {
         _disposed = true;
         StopHook();
-        lock (_operationLock)
-        {
-            _unloadAfterCurrentOperation = false;
-            _operationCancellationTokenSource?.Cancel();
-        }
     }
 
     public void OnTalkDialogueEnabledChanged(bool enabled)
@@ -222,7 +117,7 @@ public sealed class DialogueHandler : IDisposable
 
         _talkAddonVisible = false;
         _plugin.DialogueTranslationWindow.IsOpen = false;
-        UnloadStore();
+        ClearTalkRequirement();
     }
 
     public void LoadStore()
@@ -239,22 +134,6 @@ public sealed class DialogueHandler : IDisposable
         PublishLoadingState();
     }
 
-    public void ReloadStore()
-    {
-        InvalidatePackageInfo();
-        _plugin.ItemTextStoreProvider.Invalidate();
-        _plugin.ActionTextStoreProvider.Invalidate();
-        _plugin.ContentTextStoreProvider.Invalidate();
-        _plugin.DialogueStoreProvider.Invalidate();
-        if (_plugin.Config.TalkDialogueEnabled)
-        {
-            LoadStore();
-            return;
-        }
-
-        ClearTalkRequirement("Not loaded");
-    }
-
     public void OnTalkDialogueLanguagesChanged()
     {
         if (!_plugin.Config.TalkDialogueEnabled) return;
@@ -263,239 +142,6 @@ public sealed class DialogueHandler : IDisposable
         if (!TryCreateCurrentTalkTranslationRequest(out var sequence, out var speakerName, out var text)) return;
         PublishSearchingState(speakerName, text);
         UpdateTranslation(sequence, speakerName, text, CurrentPlayer());
-    }
-
-    public void UnloadStore()
-    {
-        lock (_operationLock)
-        {
-            if (_operationTask is { IsCompleted: false })
-            {
-                _unloadAfterCurrentOperation = true;
-                _dataStatus = "Unload pending";
-                return;
-            }
-        }
-
-        ClearTalkRequirement("Not loaded");
-    }
-
-    // package resources
-    // --------------------------------
-    private void InvalidatePackageInfo()
-    {
-        lock (_packageInfoLock)
-        {
-            _packageInfoRead = false;
-        }
-    }
-
-    public void ResetDataOperation()
-    {
-        lock (_operationLock)
-        {
-            if (_operationTask is not { IsCompleted: false })
-            {
-                _packageFailureMessage = "";
-                _packageUpdateStatus = "Idle";
-                _packageUpdater.Progress.Reset("Idle");
-                return;
-            }
-
-            _unloadAfterCurrentOperation = false;
-            _operationCancellationTokenSource?.Cancel();
-            _dataStatus = $"Cancelling {_operationName}";
-            _packageUpdateStatus = "Cancelling";
-            _packageFailureMessage = "";
-        }
-    }
-
-    public void DownloadPackageFromConfiguredUrl()
-    {
-        var versionManifestUrl = EffectiveVersionManifestUrl;
-        if (string.IsNullOrWhiteSpace(versionManifestUrl))
-        {
-            _dataStatus = "No package source configured";
-            RequestResourcePanelOpen();
-            return;
-        }
-
-        _ = StartExclusiveOperation("Updating package", async cancellationToken =>
-        {
-            _packageFailureMessage = "";
-            _dataStatus = "Downloading package";
-            var result = await _packageUpdater.DownloadToActivePackageAsync(versionManifestUrl, cancellationToken);
-            InvalidatePackageInfo();
-            Service.Log.Info($"[DialogueHandler] {result}");
-            _packageUpdateStatus = result;
-            _plugin.DialogueStoreProvider.Invalidate();
-            _plugin.ItemTextStoreProvider.Invalidate();
-            _plugin.ActionTextStoreProvider.Invalidate();
-            _plugin.ContentTextStoreProvider.Invalidate();
-
-            if (_plugin.Config.TalkDialogueEnabled)
-                SetTalkRequirement();
-            else
-                ClearTalkRequirement(result);
-        });
-    }
-
-    public void CheckForPackageUpdate()
-    {
-        if (_disposed) return;
-
-        if (string.IsNullOrWhiteSpace(EffectiveVersionManifestUrl))
-        {
-            _packageUpdateStatus = "No package source configured";
-            return;
-        }
-
-        if (IsPackageUpdateCheckRunning) return;
-
-        lock (_updateCheckLock)
-        {
-            if (_updateCheckTask is { IsCompleted: false })
-                return;
-
-            InvalidatePackageInfo();
-            _updateCheckTask = Task.Run(CheckForPackageUpdateCore);
-        }
-    }
-
-    private async Task CheckForPackageUpdateCore()
-    {
-        try
-        {
-            if (_disposed) return;
-
-            _packageFailureMessage = "";
-            if (!string.IsNullOrWhiteSpace(_plugin.Config.TalkDialogueDataPath))
-            {
-                _packageUpdateStatus = "Custom dialogue package path active";
-                return;
-            }
-
-            _packageUpdateStatus = "Checking for dialogue package updates";
-            var remote = await _packageUpdater.FetchRemotePackageInfoAsync(EffectiveVersionManifestUrl);
-            if (_disposed) return;
-
-            _remotePackageInfo = remote;
-
-            var active = ActivePackageInfo;
-            if (active == null)
-            {
-                _packageUpdateStatus = "No dialogue package installed";
-                RequestResourcePanelOpen();
-                return;
-            }
-
-            if (active.IsOutdatedFormat)
-            {
-                _packageUpdateStatus = "Installed resource package is outdated";
-                RequestResourcePanelOpen();
-                return;
-            }
-
-            if (active.BuildNumber == null)
-            {
-                _packageUpdateStatus = "Installed dialogue package has no build number";
-                RequestResourcePanelOpen();
-                return;
-            }
-
-            if (remote.BuildNumber > active.BuildNumber.Value)
-            {
-                _packageUpdateStatus = $"Update available: build {active.BuildNumber.Value} -> {remote.BuildNumber}";
-                RequestResourcePanelOpen();
-                return;
-            }
-
-            _packageUpdateStatus = $"Up to date: build {active.BuildNumber.Value}";
-        }
-        catch (Exception ex)
-        {
-            _packageUpdateStatus = "Dialogue package update check failed";
-            _packageFailureMessage = "Update check failed. Check the plugin log for details.";
-            Service.Log.Warning(ex, "[DialogueHandler] Dialogue package update check failed");
-        }
-    }
-
-    private bool StartExclusiveOperation(string name, Func<CancellationToken, Task> operation)
-    {
-        if (_disposed) return false;
-
-        lock (_operationLock)
-        {
-            if (_disposed) return false;
-
-            if (_operationTask is { IsCompleted: false })
-            {
-                _dataStatus = $"Busy: {_operationName}";
-                return false;
-            }
-
-            _operationName = name;
-            _dataStatus = name;
-            _operationCancellationTokenSource?.Dispose();
-            _operationCancellationTokenSource = new CancellationTokenSource();
-            var cancellationTokenSource = _operationCancellationTokenSource;
-            // The wrapper must always run its finally cleanup; cancellation belongs inside operation().
-            _operationTask = Task.Run(
-                async () =>
-                {
-                    try
-                    {
-                        await operation(cancellationTokenSource.Token);
-                    }
-                    catch (OperationCanceledException) when (cancellationTokenSource.IsCancellationRequested)
-                    {
-                        CleanStalePackageStaging();
-                        _dataStatus = $"{name} cancelled";
-                        _packageUpdateStatus = "Cancelled";
-                        _packageFailureMessage = "";
-                        _packageUpdater.Progress.Reset("Cancelled");
-                    }
-                    catch (Exception ex)
-                    {
-                        _dataStatus = $"{name} failed";
-                        _packageFailureMessage = $"{name} failed. Check the plugin log for details.";
-                        PublishState(new DialogueTranslationState
-                        {
-                            Status = DialogueTranslationStatus.Error,
-                            SourceText = State.SourceText,
-                            SpeakerName = State.SpeakerName,
-                        });
-                        Service.Log.Error(ex, $"[DialogueHandler] {name} failed");
-                        if (!_disposed)
-                        {
-                            RequestResourcePanelOpen();
-                        }
-                    }
-                    finally
-                    {
-                        lock (_operationLock)
-                        {
-                            var shouldUnload = _unloadAfterCurrentOperation;
-                            _unloadAfterCurrentOperation = false;
-                            _operationName = "";
-                            if (ReferenceEquals(_operationCancellationTokenSource, cancellationTokenSource))
-                            {
-                                _operationCancellationTokenSource = null;
-                            }
-
-                            if (shouldUnload)
-                            {
-                                ClearTalkRequirement("Not loaded");
-                            }
-                        }
-
-                        cancellationTokenSource.Dispose();
-                    }
-                },
-                CancellationToken.None);
-
-            return true;
-        }
     }
 
     // Talk addon callbacks
@@ -647,20 +293,21 @@ public sealed class DialogueHandler : IDisposable
 
     public string BuildReport(DialogueTranslationState state)
     {
-        var package = ActivePackageInfo;
+        var package = _plugin.PackageHandler.Installed;
         var result = state.Status == DialogueTranslationStatus.Ok
             ? $"{(state.IsCertain ? "certain" : "uncertain")} {state.MatchKind} {state.Key}"
             : "not found";
         var plugin = typeof(BilingualTooltipsPlugin).Assembly.GetName().Version;
-        var build = package?.BuildNumber?.ToString() ?? "-";
+        var build = package?.BuildNumber.ToString() ?? "-";
         var gameVersion = package?.GameVersion ?? "-";
+        var entries = package?.EntryCount.ToString("N0") ?? "-";
         var client = ClientGameTextReader.CurrentLanguage.ToPackageCode();
         var input = _plugin.Config.TalkDialogueInputLanguage.ResolveInput().ToPackageCode();
         var target = _plugin.Config.TalkDialogueTargetLanguage.ToPackageCode();
         return string.Join(
             '\n',
             "BTT dialogue report",
-            $"plugin {plugin} | package build {build}, {gameVersion} | client {client} | {input} > {target}",
+            $"plugin {plugin} | package build {build}, {gameVersion}, {entries} entries | client {client} | {input} > {target}",
             $"result: {result}",
             $"speaker: {state.SpeakerName}",
             $"text: {state.SourceText.Replace('\n', ' ')}");
@@ -695,7 +342,7 @@ public sealed class DialogueHandler : IDisposable
     {
         if (!_plugin.Config.TalkDialogueEnabled)
         {
-            ClearTalkRequirement("Not loaded");
+            ClearTalkRequirement();
             return;
         }
 
@@ -706,12 +353,11 @@ public sealed class DialogueHandler : IDisposable
                 _plugin.Config.TalkDialogueTargetLanguage));
     }
 
-    private void ClearTalkRequirement(string status)
+    private void ClearTalkRequirement()
     {
         _observedStoreGeneration = _plugin.DialogueStoreProvider.Generation;
         _plugin.DialogueStoreProvider.ClearRequirement(DialogueStoreProvider.TalkRuntimeConsumer);
         Interlocked.Increment(ref _requestSequence);
-        _dataStatus = status;
         PublishIdleState();
         ForgetTalkLine();
     }
@@ -731,33 +377,5 @@ public sealed class DialogueHandler : IDisposable
 
         sequence = Interlocked.Increment(ref _requestSequence);
         return true;
-    }
-
-    // shared helpers
-    // --------------------------------
-    private void RequestResourcePanelOpen()
-    {
-        if (_disposed || !_plugin.Config.TalkDialogueEnabled) return;
-
-        try
-        {
-            _plugin.ConfigWindow.OpenDialogueResources();
-        }
-        catch (Exception ex)
-        {
-            Service.Log.Debug(ex, "[DialogueHandler] Failed to open dialogue resources panel");
-        }
-    }
-
-    private void CleanStalePackageStaging()
-    {
-        try
-        {
-            _packageUpdater.CleanStagingPackage();
-        }
-        catch (Exception ex)
-        {
-            Service.Log.Warning(ex, "[DialogueHandler] Failed to clean stale dialogue package staging directory");
-        }
     }
 }

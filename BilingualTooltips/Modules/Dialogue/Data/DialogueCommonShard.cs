@@ -1,4 +1,4 @@
-using static BilingualTooltips.Modules.Dialogue.Data.DialogueBinaryPrimitives;
+using BilingualTooltips.Modules.Package;
 
 namespace BilingualTooltips.Modules.Dialogue.Data;
 
@@ -9,51 +9,18 @@ internal sealed class DialogueCommonShard
 
     public int EntryCount => Keys.Length;
     public string[] Keys { get; }
-    public byte[] LanguagePresenceMasks { get; }
 
-    private DialogueCommonShard(string[] keys, byte[] languagePresenceMasks)
+    private DialogueCommonShard(string[] keys)
     {
         Keys = keys;
-        LanguagePresenceMasks = languagePresenceMasks;
     }
 
-    public static DialogueCommonShard Load(byte[] data, int expectedEntryCount)
+    public static DialogueCommonShard Load(byte[] data)
     {
-        ValidateShardHeader(data, "BTT-PKG-ENTRIES", 72);
-        var entryCount = ReadU32(data, 24);
-        if (entryCount != expectedEntryCount)
-            throw new InvalidOperationException($"Entry shard count mismatch. Expected {expectedEntryCount}, got {entryCount}.");
-
-        var stringCount = ReadU32(data, 28);
-        var rowSize = ReadU32(data, 32);
-        if (rowSize != 17)
-            throw new InvalidOperationException($"Unsupported entry shard row size: {rowSize}");
-
-        var entriesOffset = CheckedOffset(data, ReadU64(data, 40));
-        var stringOffsetsOffset = CheckedOffset(data, ReadU64(data, 48));
-        var stringBytesOffset = CheckedOffset(data, ReadU64(data, 56));
-        var stringBytesLength = CheckedOffset(data, ReadU64(data, 64));
-        ValidateRange(data, entriesOffset, checked(entryCount * 17), "entry shard rows");
-        ValidateRange(data, stringOffsetsOffset, checked((stringCount + 1) * 8), "entry shard string offsets");
-        var strings = ReadStringPool(data, stringCount, stringOffsetsOffset, stringBytesOffset, stringBytesLength);
-
-        var keys = new string[entryCount];
-        var masks = new byte[entryCount];
-        for (var index = 0; index < entryCount; index++)
-        {
-            var rowOffset = entriesOffset + index * 17;
-            var keyId = ReadU32(data, rowOffset);
-            keys[index] = ReadStringById(strings, keyId, "entry key");
-            masks[index] = data[rowOffset + 16];
-        }
-
-        return new DialogueCommonShard(keys, masks);
-    }
-
-    public bool HasLanguage(int entryId, BttLanguage language)
-    {
-        var languageIndex = Array.IndexOf(BttLanguageExtensions.PackageLanguages, language);
-        return languageIndex >= 0 && (LanguagePresenceMasks[entryId] & (1 << languageIndex)) != 0;
+        var reader = new PackageReader(data);
+        var keys = reader.Utf8s(reader.Counts(reader.Count()));
+        reader.End();
+        return new DialogueCommonShard(keys);
     }
 
     public bool TryGetEntryId(string key, out int entryId)

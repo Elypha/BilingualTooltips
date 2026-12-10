@@ -30,25 +30,34 @@ internal static class ClientGameTextReader
         return true;
     }
 
-    public static bool TryGetRow<T>(uint rowId, BttLanguage language, out T row) where T : struct, IExcelRow<T>
+    private static bool TryGetRow<T>(uint rowId, BttLanguage language, out T row) where T : struct, IExcelRow<T>
     {
         row = default;
-        var requested = language switch
-        {
-            BttLanguage.Japanese => SheetLanguage.Japanese,
-            BttLanguage.English => SheetLanguage.English,
-            BttLanguage.German => SheetLanguage.German,
-            BttLanguage.French => SheetLanguage.French,
-            BttLanguage.SimplifiedChinese => SheetLanguage.ChineseSimplified,
-            BttLanguage.TraditionalChinese => SheetLanguage.TraditionalChinese,
-            BttLanguage.Korean => SheetLanguage.Korean,
-            _ => SheetLanguage.None,
-        };
+        var requested = ToSheetLanguage(language);
         if (requested == SheetLanguage.None) return false;
         var sheet = GetSheet<T>(requested);
         // lumina may fall back to the language-less sheet
         return sheet?.Language == requested && sheet.TryGetRow(rowId, out row);
     }
+
+    // choose item sheet just for detection
+    public static bool HasLanguage(BttLanguage language)
+    {
+        var requested = ToSheetLanguage(language);
+        return requested != SheetLanguage.None && GetSheet<Lumina.Excel.Sheets.Item>(requested)?.Language == requested;
+    }
+
+    private static SheetLanguage ToSheetLanguage(BttLanguage language) => language switch
+    {
+        BttLanguage.Japanese => SheetLanguage.Japanese,
+        BttLanguage.English => SheetLanguage.English,
+        BttLanguage.German => SheetLanguage.German,
+        BttLanguage.French => SheetLanguage.French,
+        BttLanguage.SimplifiedChinese => SheetLanguage.ChineseSimplified,
+        BttLanguage.TraditionalChinese => SheetLanguage.TraditionalChinese,
+        BttLanguage.Korean => SheetLanguage.Korean,
+        _ => SheetLanguage.None,
+    };
 
     // the client's own language, ClientLanguage doesn't cover cn/tc/ko clients
     public static bool TryReadCurrent<T>(uint rowId, Func<T, ReadOnlySeString> read, out string text) where T : struct, IExcelRow<T>

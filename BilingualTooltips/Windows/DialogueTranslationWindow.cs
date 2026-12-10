@@ -403,10 +403,6 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
                 DrawBodyText("No local dialogue package is loaded.", WarningTextColour, layout);
                 DrawSourceText(state, layout);
                 break;
-            case DialogueTranslationStatus.Error:
-                DrawBodyText("Dialogue data operation failed.", WarningTextColour, layout);
-                DrawSourceText(state, layout);
-                break;
             case DialogueTranslationStatus.NotFound:
                 DrawBodyText("This line is not in the dialogue package.", WarningTextColour, layout);
                 DrawSourceText(state, layout);

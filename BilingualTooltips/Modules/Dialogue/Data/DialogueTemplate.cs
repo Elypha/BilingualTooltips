@@ -1,5 +1,5 @@
-using System.Buffers.Binary;
 using BilingualTooltips.Configuration;
+using BilingualTooltips.Modules.Package;
 using Dalamud.Game.Player;
 
 namespace BilingualTooltips.Modules.Dialogue.Data;
@@ -29,7 +29,6 @@ public sealed class DialogueTemplate
     private const byte GenderOp = 3;
 
     private static readonly DialogueTemplatePart[] NoParts = [];
-    private static readonly Encoding StrictUtf8 = new UTF8Encoding(false, true);
 
     public static DialogueTemplate Empty { get; } = new(NoParts);
 
@@ -42,17 +41,8 @@ public sealed class DialogueTemplate
 
     public bool IsEmpty => _parts.Count == 0;
 
-    internal static DialogueTemplate Read(ReadOnlySpan<byte> data)
-    {
-        if (data.Length == 0) return Empty;
-
-        var offset = 0;
-        var template = ReadTemplate(data, ref offset);
-        if (offset != data.Length)
-            throw new InvalidOperationException("Dialogue template has trailing bytes.");
-
-        return template;
-    }
+    // unknown op from a newer package. ops have no length so can't skip it, drop the whole line
+    internal static DialogueTemplate Read(ReadOnlySpan<byte> data) => ReadTemplate(data) ?? Empty;
 
     internal string Render(DialogueRenderProfile profile)
     {
@@ -71,79 +61,35 @@ public sealed class DialogueTemplate
         }
     }
 
-    private static DialogueTemplate ReadTemplate(ReadOnlySpan<byte> data, ref int offset)
+    // no part count, read till the end. null when it has an unknown op
+    private static DialogueTemplate? ReadTemplate(ReadOnlySpan<byte> data)
     {
-        var count = ReadU32(data, ref offset, "template part count");
-        if (count == 0) return Empty;
+        if (data.IsEmpty) return Empty;
 
-        var parts = new DialogueTemplatePart[count];
-        for (var index = 0; index < count; index++)
+        var reader = new PackageReader(data);
+        var parts = new List<DialogueTemplatePart>();
+        while (!reader.AtEnd)
         {
-            var op = ReadByte(data, ref offset, "template op");
-            parts[index] = op switch
+            DialogueTemplatePart? part = reader.U8() switch
             {
-                TextOp => new TextPart(ReadString(data, ref offset)),
-                PlayerNameOp => new PlayerNamePart(ReadByte(data, ref offset, "player name part")),
-                GenderOp => ReadGenderPart(data, ref offset),
-                _ => throw new InvalidOperationException($"Unsupported dialogue template op: {op}."),
+                TextOp => new TextPart(reader.Utf8(reader.Count())),
+                PlayerNameOp => new PlayerNamePart(reader.U8()),
+                GenderOp => ReadGenderPart(ref reader),
+                _ => null,
             };
+            if (part == null) return null;
+
+            parts.Add(part);
         }
 
         return new DialogueTemplate(parts);
     }
 
-    private static GenderPart ReadGenderPart(ReadOnlySpan<byte> data, ref int offset)
+    private static GenderPart? ReadGenderPart(ref PackageReader reader)
     {
-        var female = ReadNestedTemplate(data, ref offset, "female gender branch");
-        var male = ReadNestedTemplate(data, ref offset, "male gender branch");
-        return new GenderPart(female, male);
-    }
-
-    private static DialogueTemplate ReadNestedTemplate(ReadOnlySpan<byte> data, ref int offset, string name)
-    {
-        var length = ReadU32(data, ref offset, $"{name} length");
-        Require(data, offset, length, name);
-        var nestedOffset = 0;
-        var template = length == 0
-            ? Empty
-            : ReadTemplate(data.Slice(offset, length), ref nestedOffset);
-        if (nestedOffset != length)
-            throw new InvalidOperationException($"Dialogue template {name} has trailing bytes.");
-
-        offset += length;
-        return template;
-    }
-
-    private static string ReadString(ReadOnlySpan<byte> data, ref int offset)
-    {
-        var length = ReadU32(data, ref offset, "text length");
-        Require(data, offset, length, "template text");
-        var value = StrictUtf8.GetString(data.Slice(offset, length));
-        offset += length;
-        return value;
-    }
-
-    private static byte ReadByte(ReadOnlySpan<byte> data, ref int offset, string name)
-    {
-        Require(data, offset, 1, name);
-        return data[offset++];
-    }
-
-    private static int ReadU32(ReadOnlySpan<byte> data, ref int offset, string name)
-    {
-        Require(data, offset, 4, name);
-        var value = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(offset, 4));
-        if (value > int.MaxValue)
-            throw new InvalidOperationException($"Dialogue template {name} is too large.");
-
-        offset += 4;
-        return (int)value;
-    }
-
-    private static void Require(ReadOnlySpan<byte> data, int offset, int length, string name)
-    {
-        if ((uint)offset > data.Length || (uint)length > data.Length - offset)
-            throw new InvalidOperationException($"Dialogue template {name} escapes the payload.");
+        var female = ReadTemplate(reader.Bytes(reader.Count()));
+        var male = ReadTemplate(reader.Bytes(reader.Count()));
+        return female == null || male == null ? null : new GenderPart(female, male);
     }
 
     private abstract class DialogueTemplatePart

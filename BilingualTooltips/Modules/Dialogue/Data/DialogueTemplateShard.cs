@@ -1,10 +1,9 @@
-using static BilingualTooltips.Modules.Dialogue.Data.DialogueBinaryPrimitives;
+using BilingualTooltips.Modules.Package;
 
 namespace BilingualTooltips.Modules.Dialogue.Data;
 
 internal sealed class DialogueTemplateShard
 {
-    private const ushort SchemaVersion = 2;
     private const byte GuessesBranchFlag = 1;
 
     private readonly byte[] _data;
@@ -12,7 +11,7 @@ internal sealed class DialogueTemplateShard
     private readonly int _entryFlagsOffset;
     private readonly int _templateBytesOffset;
 
-    public int EntryCount => _offsets.Length - 1;
+    private int EntryCount => _offsets.Length - 1;
 
     private DialogueTemplateShard(byte[] data, int[] offsets, int entryFlagsOffset, int templateBytesOffset)
     {
@@ -22,41 +21,26 @@ internal sealed class DialogueTemplateShard
         _templateBytesOffset = templateBytesOffset;
     }
 
-    public static DialogueTemplateShard Load(byte[] data, int expectedEntryCount)
+    public static DialogueTemplateShard Load(byte[] data, int entryCount)
     {
-        ValidateShardHeader(data, "BTT-PKG-TEMPLATE", 64, SchemaVersion);
-        var entryCount = ReadU32(data, 24);
-        if (entryCount != expectedEntryCount)
-            throw new InvalidOperationException($"Template shard count mismatch. Expected {expectedEntryCount}, got {entryCount}.");
-
-        var offsetsOffset = CheckedOffset(data, ReadU64(data, 32));
-        var templateBytesOffset = CheckedOffset(data, ReadU64(data, 40));
-        var templateBytesLength = CheckedOffset(data, ReadU64(data, 48));
-        var entryFlagsOffset = CheckedOffset(data, ReadU64(data, 56));
-        ValidateRange(data, offsetsOffset, checked((entryCount + 1) * 8), "template shard offsets");
-        ValidateRange(data, entryFlagsOffset, entryCount, "template shard entry flags");
-        ValidateRange(data, templateBytesOffset, templateBytesLength, "template shard bytes");
-        if (data.AsSpan(entryFlagsOffset, entryCount).ContainsAnyExcept((byte)0, GuessesBranchFlag))
-            throw new InvalidOperationException("Template shard has unknown entry flags.");
+        var reader = new PackageReader(data);
+        if (reader.Count() != entryCount)
+            throw new InvalidOperationException("Template shard and entries have different entry counts.");
 
         var offsets = new int[entryCount + 1];
-        for (var index = 0; index <= entryCount; index++)
+        for (var index = 0; index < entryCount; index++)
         {
-            var value = ReadU64(data, offsetsOffset + index * 8);
-            if (value > int.MaxValue)
-                throw new InvalidOperationException("Template shard offset is too large.");
-            offsets[index] = (int)value;
-            if (index > 0 && offsets[index] < offsets[index - 1])
-                throw new InvalidOperationException("Template shard offsets are not ordered.");
+            offsets[index + 1] = checked(offsets[index] + reader.Count());
         }
 
-        if (offsets[^1] != templateBytesLength)
-            throw new InvalidOperationException("Template shard offset table does not match the template section length.");
-
+        var entryFlagsOffset = reader.Skip(entryCount);
+        var templateBytesOffset = reader.Skip(offsets[^1]);
+        reader.End();
         return new DialogueTemplateShard(data, offsets, entryFlagsOffset, templateBytesOffset);
     }
 
-    public bool IsEmpty(int entryId) => _offsets[entryId] == _offsets[entryId + 1];
+    // a language the package doesn't have
+    public static DialogueTemplateShard Empty(int entryCount) => new(new byte[entryCount], new int[entryCount + 1], 0, 0);
 
     public bool GuessesBranch(int entryId) => (_data[_entryFlagsOffset + entryId] & GuessesBranchFlag) != 0;
 
@@ -71,10 +55,6 @@ internal sealed class DialogueTemplateShard
         if ((uint)entryId >= (uint)EntryCount)
             throw new InvalidOperationException("Template shard entry id is out of range.");
 
-        var start = _offsets[entryId];
-        var end = _offsets[entryId + 1];
-        return start == end
-            ? DialogueTemplate.Empty
-            : DialogueTemplate.Read(_data.AsSpan(_templateBytesOffset + start, end - start));
+        return DialogueTemplate.Read(TemplateBytes(entryId));
     }
 }

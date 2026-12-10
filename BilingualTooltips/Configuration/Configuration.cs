@@ -66,11 +66,12 @@ public class BilingualTooltipsConfig : IMioConfig
     public float OffsetCosmicMissionNameNative = -1.5f;
     public float OffsetCosmicMissionNameTranslation = 22.5f;
 
+    // resource package
+    // --------------------------------
+    public string PackageManifestUrl = "";
+
     // npc dialogue
     // --------------------------------
-    public string TalkDialogueVersionManifestUrl = "";
-    public string TalkDialogueDataPath = "";
-
     public bool TalkDialogueEnabled = false;
     public BttLanguage TalkDialogueInputLanguage = BttLanguage.Auto;
     public BttLanguage TalkDialogueTargetLanguage = BttLanguage.Japanese;

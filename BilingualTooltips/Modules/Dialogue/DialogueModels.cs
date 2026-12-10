@@ -8,7 +8,6 @@ public enum DialogueTranslationStatus
     Searching,
     Loading,
     NoData,
-    Error,
     NotFound,
     Ok,
 }

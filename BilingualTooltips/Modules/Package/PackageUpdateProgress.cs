@@ -1,12 +1,9 @@
-namespace BilingualTooltips.Modules.Dialogue.Package;
+namespace BilingualTooltips.Modules.Package;
 
-public sealed class DialoguePackageUpdateProgress
+public sealed class PackageUpdateProgress
 {
     private readonly Lock _lock = new();
     private string _status = "Idle";
-    private int _buildNumber;
-    private string _gameVersion = "";
-    private int _entryCount;
     private long _bytesDownloaded;
     private long? _totalBytes;
 
@@ -19,42 +16,6 @@ public sealed class DialoguePackageUpdateProgress
         set
         {
             lock (_lock) _status = value;
-        }
-    }
-
-    public int BuildNumber
-    {
-        get
-        {
-            lock (_lock) return _buildNumber;
-        }
-        set
-        {
-            lock (_lock) _buildNumber = value;
-        }
-    }
-
-    public string GameVersion
-    {
-        get
-        {
-            lock (_lock) return _gameVersion;
-        }
-        set
-        {
-            lock (_lock) _gameVersion = value;
-        }
-    }
-
-    public int EntryCount
-    {
-        get
-        {
-            lock (_lock) return _entryCount;
-        }
-        set
-        {
-            lock (_lock) _entryCount = value;
         }
     }
 
@@ -100,9 +61,6 @@ public sealed class DialoguePackageUpdateProgress
         lock (_lock)
         {
             _status = status;
-            _buildNumber = 0;
-            _gameVersion = "";
-            _entryCount = 0;
             _bytesDownloaded = 0;
             _totalBytes = null;
         }

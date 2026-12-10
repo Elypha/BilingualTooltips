@@ -20,7 +20,7 @@ public static class BttLookupDisplay
     public const string NoGameTextPackageMessage = "No text available. No resource package is installed.";
     public const string GameTextDataFailedMessage = "Resource data could not be loaded.";
     public const string DialogueDataLoadingMessage = "Dialogue data is loading.";
-    public const string NoDialoguePackageInstalledMessage = "No dialogue package is installed.";
+    public const string NoDialogueDataMessage = "No dialogue data. Check the resource package.";
     public const string NoTextInLanguageMessage = "No text in this language.";
     public const string FailedToReadLanguageMessage = "Failed to read this language.";
 
