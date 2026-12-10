@@ -76,6 +76,7 @@ public class BilingualTooltipsConfig : IMioConfig
     public BttLanguage TalkDialogueTargetLanguage = BttLanguage.Japanese;
     public bool TalkDialogueOverlayShowSourceText = false;
     public bool TalkDialogueOverlayShowMatchDetails = false;
+    public bool TalkDialogueOverlayShowMatchWarnings = true;
     public bool TalkDialogueOverlayEnabled = true;
     public bool TalkDialogueOpenWindowAutomatically = true;
     public bool TalkDialogueOverlayShortcutEnabled = false;

@@ -11,7 +11,6 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
     private const float PanelMinHeight = 84f;
     private const float OverflowFadeHeight = 16f;
     private const long PendingStateGraceMilliseconds = 300;
-    private const float ReportLabelGap = 10f;
     private const long ReportCopiedMilliseconds = 1500;
     private const string UncertainHint =
         "This translation may be wrong: the line may be missing from the dialogue package,\n" +
@@ -20,6 +19,7 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
     private const string NotFoundHint =
         "This line is missing from the dialogue package.\nClick to copy a report for the developer.";
     private const float DragHandleHeight = 24f;
+    private const float DragHandleGap = 10f;
     private const float CloseButtonSize = 18f;
     private const float BodyTop = 16f;
     private const float SpeakerLabelFadeStartBeforeTextEnd = 16f;
@@ -39,12 +39,12 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
     private static readonly Vector4 BodyTextColour = Ui.HslaToDecimal(42, 0.18, 0.92);
     private static readonly Vector4 SecondaryTextColour = Ui.HslaToDecimal(42, 0.10, 0.72, 0.86);
     private static readonly Vector4 WarningTextColour = Ui.HslaToDecimal(42, 0.75, 0.72);
+    private static readonly Vector4 ErrorTextColour = Ui.HslaToDecimal(0, 0.75, 0.68);
     private static readonly Vector4 SeparatorColour = new(1f, 1f, 1f, 0.14f);
     private static readonly Vector4 CloseButtonColour = new(1f, 1f, 1f, 0.42f);
     private static readonly Vector4 CloseButtonHoverColour = new(1f, 1f, 1f, 0.84f);
     private static readonly Vector4 SpeakerLabelBackgroundColour = Ui.HslaToDecimal(210, 0.18, 0.13, 0.92);
     private static readonly Vector4 SpeakerLabelFadeColour = Ui.HslaToDecimal(210, 0.18, 0.13, 0.00);
-    private static readonly Vector4 ReportLabelHoverColour = Ui.HslaToDecimal(210, 0.18, 0.22, 0.96);
 
     private readonly BilingualTooltipsPlugin _plugin;
     private IDisposable? _overlayStyle;
@@ -182,46 +182,50 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
             }
         }
 
-        var labelLeft = DrawReportLabel(state, panelMin, panelSize);
-        DrawWindowDragHandle(panelMin, labelLeft - panelMin.X);
+        var buttonsLeft = DrawReportButton(state, panelMin, panelSize);
+        DrawWindowDragHandle(panelMin, buttonsLeft - DragHandleGap - panelMin.X);
         DrawCloseButton(panelMin, panelSize);
     }
 
-    // returns the left edge of the label, the drag handle stops there
-    private float DrawReportLabel(DialogueTranslationState? state, Vector2 panelMin, Vector2 panelSize)
+    // sits left of the close button, returns the left edge of the two
+    private float DrawReportButton(DialogueTranslationState? state, Vector2 panelMin, Vector2 panelSize)
     {
-        var right = panelMin.X + panelSize.X - CloseButtonSize - ReportLabelGap;
-        var (label, hint) = state switch
+        var buttonPos = panelMin + new Vector2(panelSize.X - CloseButtonSize * 2f, 0f) + CloseButtonOffsetFromTopRight;
+        var (text, colour, hint) = state switch
         {
-            { Status: DialogueTranslationStatus.Ok, IsCertain: false } => ("Uncertain", UncertainHint),
-            { Status: DialogueTranslationStatus.NotFound } => ("Not in package", NotFoundHint),
-            _ => (null, null),
+            { Status: DialogueTranslationStatus.Ok, IsCertain: false } => ("?", WarningTextColour, UncertainHint),
+            { Status: DialogueTranslationStatus.NotFound } => ("!", ErrorTextColour, NotFoundHint),
+            _ => (null, default, null),
         };
-        if (label == null || hint == null) return right;
-        if (Environment.TickCount64 < _reportCopiedUntil) label = "Copied";
+        if (!_plugin.Config.TalkDialogueOverlayShowMatchWarnings || text == null || hint == null)
+            return buttonPos.X + CloseButtonSize;
 
-        using var font = Data.TranslatedUiFont.Push();
-        var textSize = ImGui.CalcTextSize(label);
-        var min = new Vector2(
-            right - textSize.X - SpeakerLabelPadding.X * 2f,
-            panelMin.Y + SpeakerLabelOffset.Y - SpeakerLabelPadding.Y);
-        var max = new Vector2(right, min.Y + textSize.Y + SpeakerLabelPadding.Y * 2f);
-        var hovered = ImGui.IsMouseHoveringRect(min, max, false);
-        var background = hovered ? ReportLabelHoverColour : SpeakerLabelBackgroundColour;
-        var drawList = ImGui.GetWindowDrawList();
-        drawList.AddRectFilled(min, max, ImGui.GetColorU32(background), SpeakerLabelRounding);
-        drawList.AddText(min + SpeakerLabelPadding, ImGui.GetColorU32(WarningTextColour), label);
-        if (hovered)
+        var buttonSize = new Vector2(CloseButtonSize);
+        var buttonMax = buttonPos + buttonSize;
+        var hovered = ImGui.IsMouseHoveringRect(buttonPos, buttonMax, false);
+        if (hovered && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
         {
-            ImGui.SetTooltip(hint);
-            if (ImGui.IsMouseClicked(ImGuiMouseButton.Left))
-            {
-                ImGui.SetClipboardText(_plugin.DialogueHandler.BuildReport(state!));
-                _reportCopiedUntil = Environment.TickCount64 + ReportCopiedMilliseconds;
-            }
+            ImGui.SetClipboardText(_plugin.DialogueHandler.BuildReport(state!));
+            _reportCopiedUntil = Environment.TickCount64 + ReportCopiedMilliseconds;
         }
 
-        return min.X - ReportLabelGap;
+        var drawList = ImGui.GetWindowDrawList();
+        if (hovered)
+        {
+            drawList.AddCircleFilled(
+                buttonPos + buttonSize * 0.5f,
+                CloseButtonSize * 0.5f,
+                ImGui.GetColorU32(new Vector4(0f, 0f, 0f, 0.08f)));
+            ImGui.SetTooltip(Environment.TickCount64 < _reportCopiedUntil ? "Copied." : hint);
+        }
+
+        var textSize = ImGui.CalcTextSize(text);
+        drawList.AddText(
+            buttonPos + (buttonSize - textSize) * 0.5f,
+            ImGui.GetColorU32(colour),
+            text);
+
+        return buttonPos.X;
     }
 
     private void DrawPanelContent(DialogueTranslationState state)

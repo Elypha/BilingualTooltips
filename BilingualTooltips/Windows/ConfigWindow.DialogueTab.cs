@@ -108,6 +108,14 @@ public partial class ConfigWindow
             DefaultConfig.TalkDialogueOverlayShowMatchDetails,
             onChanged: MioConfig.Save);
 
+        SettingsRows.DefaultedCheckbox(
+            layout,
+            "Show match warnings",
+            $"{suffix}TalkDialogueOverlayShowMatchWarnings",
+            ref _plugin.Config.TalkDialogueOverlayShowMatchWarnings,
+            DefaultConfig.TalkDialogueOverlayShowMatchWarnings,
+            onChanged: MioConfig.Save);
+
         layout.BeginRow("Enable overlay", Ui.ColourWhiteDim);
         if (SettingsControls.ManagedCheckbox($"{suffix}TalkDialogueOverlayEnabled", ref _plugin.Config.TalkDialogueOverlayEnabled))
         {
