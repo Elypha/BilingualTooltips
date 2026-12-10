@@ -1,6 +1,7 @@
 using System.IO;
 using BilingualTooltips.Modules.Dialogue;
 using BilingualTooltips.Modules.GameText;
+using BilingualTooltips.Modules.Ipc;
 using BilingualTooltips.Modules.Lookup;
 using BilingualTooltips.Modules.Package;
 using Dalamud.Interface.Components;
@@ -261,6 +262,7 @@ public partial class ConfigWindow
         GameTextStoreProvider.NamesConsumer => "Game UI names",
         BttLookupResolver.HistoryConsumer => "Lookup history",
         BttLookupResolver.ShowcaseConsumer => "History showcase",
+        _ when consumer.StartsWith(GameTextIpc.ConsumerPrefix, StringComparison.Ordinal) => consumer[GameTextIpc.ConsumerPrefix.Length..],
         _ => consumer,
     };
 

@@ -7,6 +7,7 @@ using BilingualTooltips.Modules;
 using BilingualTooltips.Modules.Dialogue;
 using BilingualTooltips.Modules.Lookup;
 using BilingualTooltips.Modules.GameText;
+using BilingualTooltips.Modules.Ipc;
 using BilingualTooltips.Modules.Package;
 using BilingualTooltips.Windows;
 using Dalamud.Game.ClientState.Keys;
@@ -44,6 +45,7 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
     public DialogueHandler DialogueHandler { get; set; }
     public BttLookupHistoryStore LookupHistory { get; set; }
     public BttLookupResolver LookupResolver { get; set; }
+    public GameTextIpc GameTextIpc { get; set; }
 
     // windows
     // --------------------------------
@@ -107,6 +109,7 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
         WindowSystem.AddWindow(LookupHistoryWindow);
         WindowSystem.AddWindow(DialogueTranslationWindow);
         DialogueHandler.StartHook();
+        GameTextIpc = new GameTextIpc(this);
         PackageHandler.Start();
 
         // framework hooks
@@ -121,6 +124,7 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
 
     public void Dispose()
     {
+        GameTextIpc.Dispose();
         PackageHandler.Dispose();
         WindowSystem.RemoveAllWindows();
 
@@ -233,6 +237,7 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
     {
         LookupHistory.FlushIfDue();
         DialogueHandler.OnFrameUpdate();
+        GameTextIpc.OnFrameUpdate();
 
         ProcessShortcut(
             Config.LookupHistoryHotkeyEnabled,
