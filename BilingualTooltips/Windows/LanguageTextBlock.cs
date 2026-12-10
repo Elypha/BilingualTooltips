@@ -1,10 +1,18 @@
-using BilingualTooltips.Assets;
+using BilingualTooltips.Modules.Lookup;
 using Miosuke.UiHelper;
 
 namespace BilingualTooltips.Windows;
 
 internal static class LanguageTextBlock
 {
+    public static void Draw(BttLookupResolvedLine line) =>
+        Draw(
+            line.Available ? null : "Unavailable",
+            line.Text,
+            LanguageColour(line.Language),
+            line.Language.DisplayName(),
+            line.Available ? Ui.ColourWhite : Ui.ColourWhite3);
+
     public static void Draw(
         string? title,
         string body,
@@ -12,7 +20,7 @@ internal static class LanguageTextBlock
         string? accentTooltip = null,
         Vector4? bodyColour = null)
     {
-        using var font = Data.TranslatedUiFont.Push();
+        using var font = BilingualTooltipsPlugin.P.TranslationFonts.Ui.Push();
         Ui.DrawAccentTextBlock(title, body, accentColour, accentTooltip, bodyColour);
     }
 

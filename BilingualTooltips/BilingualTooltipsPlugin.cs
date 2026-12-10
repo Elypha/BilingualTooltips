@@ -5,6 +5,7 @@ using BilingualTooltips.Assets;
 using BilingualTooltips.Configuration;
 using BilingualTooltips.Modules;
 using BilingualTooltips.Modules.Dialogue;
+using BilingualTooltips.Modules.Fonts;
 using BilingualTooltips.Modules.Lookup;
 using BilingualTooltips.Modules.GameText;
 using BilingualTooltips.Modules.Ipc;
@@ -30,14 +31,13 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
     // --------------------------------
     internal static BilingualTooltipsPlugin P;
     internal BilingualTooltipsConfig Config;
-    public StyleModel PluginTheme { get; set; }
-    public bool PluginThemeEnabled { get; set; }
-    public Dalamud.Game.ClientLanguage ClientLanguage;
+    private StyleModel _pluginTheme;
+    internal TranslationFonts TranslationFonts { get; private set; }
 
     // modules
     // --------------------------------
     public TooltipHandler TooltipHandler { get; set; }
-    public ContentsFinderHandler ContentsHandler { get; set; }
+    public ContentsFinderHandler ContentsFinderHandler { get; set; }
     public CosmicMissionsHandler CosmicMissionsHandler { get; set; }
     public PackageHandler PackageHandler { get; set; }
     public DialogueStoreProvider DialogueStoreProvider { get; set; }
@@ -50,7 +50,6 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
     // windows
     // --------------------------------
     public ConfigWindow ConfigWindow { get; init; }
-    public MainWindow MainWindow { get; init; }
     public LookupHistoryWindow LookupHistoryWindow { get; init; }
     public DialogueTranslationWindow DialogueTranslationWindow { get; init; }
     public WindowSystem WindowSystem = new("BilingualTooltips");
@@ -69,17 +68,16 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
         MioConfig.Setup(mainConfigFileName: "main.json");
         BilingualTooltipsConfigMigrator.MigrateIfNeeded(MioConfig.MainConfigFile);
         Config = MioConfig.Init<BilingualTooltipsConfig>();
-        ClientLanguage = Service.ClientState.ClientLanguage;
-
-        ImGuiThemeLoadCustomOrDefault();
+        LoadTheme();
+        TranslationFonts = new TranslationFonts();
 
         Service.Commands.AddHandler(CommandMainWindow, new CommandInfo(OnCommandMainWindow)
         {
             HelpMessage = "main command entry:\n" +
-                "└ /btt → open the main window.\n" +
+                "└ /btt → open the help page.\n" +
                 "└ /btt c|config → open the configuration window.\n" +
                 "└ /btt ml|history → open the lookup history window.\n" +
-                "└ /btt dialogue → toggle the NPC dialogue translation window."
+                "└ /btt dialogue → toggle the NPC dialogue overlay."
         });
 
         // module startup
@@ -89,11 +87,11 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
         GameTextStoreProvider.UpdateLanguages();
         TooltipHandler = new TooltipHandler(this);
         TooltipHandler.StartHook();
-        ContentsHandler = new ContentsFinderHandler(this);
-        ContentsHandler.StartHook();
+        ContentsFinderHandler = new ContentsFinderHandler(this);
+        ContentsFinderHandler.StartHook();
         CosmicMissionsHandler = new CosmicMissionsHandler(this);
         CosmicMissionsHandler.StartHook();
-        DialogueStoreProvider = new DialogueStoreProvider(this);
+        DialogueStoreProvider = new DialogueStoreProvider();
         DialogueHandler = new DialogueHandler(this);
         LookupHistory = new BttLookupHistoryStore();
         LookupResolver = new BttLookupResolver(this);
@@ -101,11 +99,9 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
         // windows
         // --------------------------------
         ConfigWindow = new ConfigWindow(this);
-        MainWindow = new MainWindow(this);
         LookupHistoryWindow = new LookupHistoryWindow(this);
         DialogueTranslationWindow = new DialogueTranslationWindow(this);
         WindowSystem.AddWindow(ConfigWindow);
-        WindowSystem.AddWindow(MainWindow);
         WindowSystem.AddWindow(LookupHistoryWindow);
         WindowSystem.AddWindow(DialogueTranslationWindow);
         DialogueHandler.StartHook();
@@ -124,37 +120,30 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
 
     public void Dispose()
     {
+        Service.PluginInterface.UiBuilder.Draw -= DrawUI;
+        Service.PluginInterface.UiBuilder.OpenConfigUi -= DrawConfigUI;
+        Service.PluginInterface.UiBuilder.OpenMainUi -= DrawMainUI;
+        Service.Framework.Update -= OnFrameUpdate;
+        Service.Commands.RemoveHandler(CommandMainWindow);
+
         GameTextIpc.Dispose();
         PackageHandler.Dispose();
         WindowSystem.RemoveAllWindows();
 
-        // command handlers
-        Service.Commands.RemoveHandler(CommandMainWindow);
-
         // modules
         TooltipHandler.Dispose();
-        ContentsHandler.StopHook();
-        ContentsHandler.Dispose();
-        CosmicMissionsHandler.StopHook();
+        ContentsFinderHandler.Dispose();
         CosmicMissionsHandler.Dispose();
         DialogueHandler.Dispose();
 
         // windows
         ConfigWindow.Dispose();
-        MainWindow.Dispose();
         LookupHistoryWindow.Dispose();
-        DialogueTranslationWindow.Dispose();
         LookupHistory.Flush();
         DialogueStoreProvider.Dispose();
         GameTextStoreProvider.Dispose();
 
-        // event handlers
-        Service.PluginInterface.UiBuilder.Draw -= DrawUI;
-        Service.PluginInterface.UiBuilder.OpenConfigUi -= DrawConfigUI;
-        Service.PluginInterface.UiBuilder.OpenMainUi -= DrawMainUI;
-        Service.Framework.Update -= OnFrameUpdate;
-
-        Data.TranslationFonts.Dispose();
+        TranslationFonts.Dispose();
         MiosukeHelper.Dispose();
     }
 
@@ -165,12 +154,26 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
 
     public void DrawMainUI()
     {
-        MainWindow.Toggle();
+        ConfigWindow.OpenHelp();
     }
 
     public void DrawConfigUI()
     {
         ConfigWindow.Toggle();
+    }
+
+    public IDisposable? PushTheme()
+    {
+        if (!Config.EnableTheme) return null;
+
+        var theme = _pluginTheme;
+        theme.Push();
+        return new ThemeScope(theme);
+    }
+
+    private sealed class ThemeScope(StyleModel theme) : IDisposable
+    {
+        public void Dispose() => theme.Pop();
     }
 
     public void RecordLookup(BttLookupKey key, string displayName)
@@ -182,28 +185,26 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
         LookupHistory.Record(key, displayName, Config.LookupHistoryLimit);
     }
 
-    public static bool ImGuiThemeLoadCustomOrDefault()
+    public void LoadTheme()
     {
-        var customTheme = P.Config.CustomTheme.Trim();
+        var customTheme = Config.CustomTheme.Trim();
         if (string.IsNullOrEmpty(customTheme))
         {
-            P.PluginTheme = Data.DefaultTheme;
-            return true;
+            _pluginTheme = Data.DefaultTheme;
+            return;
         }
 
         try
         {
-            P.PluginTheme = StyleModel.Deserialize(customTheme)
+            _pluginTheme = StyleModel.Deserialize(customTheme)
                 ?? throw new InvalidOperationException("Theme deserialised to null.");
-            return true;
         }
         catch (Exception e)
         {
-            P.Config.CustomTheme = "";
-            P.Config.Save();
-            P.PluginTheme = Data.DefaultTheme;
+            Config.CustomTheme = "";
+            MioConfig.Save();
+            _pluginTheme = Data.DefaultTheme;
             Notice.Error($"Your theme override is invalid and has been reset to the bundled theme: {e.Message}");
-            return false;
         }
     }
 
@@ -212,7 +213,7 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
         switch (args)
         {
             case "":
-                MainWindow.Toggle();
+                ConfigWindow.OpenHelp();
                 break;
             case "config" or "c":
                 ConfigWindow.Toggle();
@@ -221,17 +222,16 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
                 LookupHistoryWindow.Toggle();
                 break;
             case "dialogue" or "dialog":
-                if (Config.TalkDialogueOverlayEnabled)
-                {
-                    DialogueTranslationWindow.Toggle();
-                }
-
+                if (CanToggleDialogueOverlay) DialogueTranslationWindow.Toggle();
+                else Notice.Error("Turn on NPC dialogue and its overlay first.");
                 break;
             default:
                 Notice.Error("Invalid command argument.");
                 break;
         }
     }
+
+    private bool CanToggleDialogueOverlay => Config is { TalkDialogueEnabled: true, TalkDialogueOverlayEnabled: true };
 
     public void OnFrameUpdate(IFramework framework)
     {
@@ -243,17 +243,12 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
             Config.LookupHistoryHotkeyEnabled,
             Config.LookupHistoryHotkey,
             ref _lookupHistoryHotkeyIdle,
-            LookupHistoryWindow.OnHotkeyTriggered);
+            LookupHistoryWindow.Toggle);
         ProcessShortcut(
-            Config is
-            {
-                TalkDialogueEnabled: true,
-                TalkDialogueOverlayEnabled: true,
-                TalkDialogueOverlayShortcutEnabled: true
-            },
+            CanToggleDialogueOverlay && Config.TalkDialogueOverlayShortcutEnabled,
             Config.TalkDialogueOverlayShortcutHotkey,
             ref _dialogueOverlayHotkeyIdle,
-            () => DialogueTranslationWindow.IsOpen = !DialogueTranslationWindow.IsOpen);
+            DialogueTranslationWindow.Toggle);
     }
 
     private static void ProcessShortcut(bool enabled, VirtualKey[] hotkey, ref bool idle, Action trigger)

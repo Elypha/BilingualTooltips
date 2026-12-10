@@ -7,46 +7,48 @@ namespace BilingualTooltips.Windows;
 
 public partial class ConfigWindow
 {
+    private static readonly BttLanguage[] DialogueInputLanguages = [BttLanguage.Auto, .. BttLanguageExtensions.AllLanguages];
+
     private readonly HotkeyEditor _dialogueOverlayHotkeyEditor = new();
 
-    private void DrawDialogueTab(float padding)
+    private void DrawDialogueTab()
     {
         var suffix = $"###{Name}[Dialogue]";
-        using var layout = BeginSettingsLayout("Dialogue", 150f);
+        using var layout = _settingsLayout.Begin("Dialogue", 150f);
 
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.4f * padding * ImGui.GetTextLineHeight()));
         DrawDialogueBehaviourSettings(suffix, layout);
 
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.8f * ImGui.GetTextLineHeight()));
+        SectionGap();
         DrawDialogueRenderProfileSettings(suffix, layout);
     }
 
     private void DrawDialogueBehaviourSettings(string suffix, AlignedSettingsLayout.Scope layout)
     {
         ImGui.TextColored(Ui.ColourCyan, "Behaviour");
-        using var table = BeginConfigTable("##BTTDialogueBehaviour", layout);
+        using var table = layout.BeginTable("##BTTDialogueBehaviour");
         if (!table) return;
 
-        layout.BeginRow("Enable", Ui.ColourWhiteDim);
-        var talkDialogueEnabled = _plugin.Config.TalkDialogueEnabled;
-        if (SettingsControls.ManagedCheckbox($"{suffix}TalkDialogueEnabled", ref talkDialogueEnabled))
-        {
-            _plugin.Config.TalkDialogueEnabled = talkDialogueEnabled;
-            _plugin.Config.Save();
-            _plugin.DialogueHandler.OnTalkDialogueEnabledChanged(talkDialogueEnabled);
-            _plugin.PackageHandler.OnUsageChanged();
-        }
+        SettingsRows.ManagedCheckbox(
+            layout,
+            "Enable",
+            $"{suffix}TalkDialogueEnabled",
+            ref _plugin.Config.TalkDialogueEnabled,
+            onChanged: enabled =>
+            {
+                MioConfig.Save();
+                _plugin.DialogueHandler.OnTalkDialogueEnabledChanged(enabled);
+                _plugin.PackageHandler.OnUsageChanged();
+            });
 
         layout.BeginRow("Input language", Ui.ColourWhiteDim);
         DrawDialogueLanguageCombo(
             $"{suffix}TalkDialogueInputLanguage",
             _plugin.Config.TalkDialogueInputLanguage,
-            includeAuto: true,
-            managed: true,
+            DialogueInputLanguages,
             value =>
             {
                 _plugin.Config.TalkDialogueInputLanguage = value;
-                _plugin.Config.Save();
+                MioConfig.Save();
                 _plugin.DialogueHandler.OnTalkDialogueLanguagesChanged();
             });
 
@@ -54,83 +56,58 @@ public partial class ConfigWindow
         DrawDialogueLanguageCombo(
             $"{suffix}TalkDialogueTargetLanguage",
             _plugin.Config.TalkDialogueTargetLanguage,
-            includeAuto: false,
-            managed: true,
+            BttLanguageExtensions.AllLanguages,
             value =>
             {
                 _plugin.Config.TalkDialogueTargetLanguage = value;
-                _plugin.Config.Save();
+                MioConfig.Save();
                 _plugin.DialogueHandler.OnTalkDialogueLanguagesChanged();
             });
 
-        SettingsRows.DefaultedCheckbox(
+        using var dialogueDisabled = ImRaii.Disabled(!_plugin.Config.TalkDialogueEnabled);
+        SettingsRows.ManagedCheckbox(
+            layout,
+            "Enable overlay",
+            $"{suffix}TalkDialogueOverlayEnabled",
+            ref _plugin.Config.TalkDialogueOverlayEnabled,
+            onChanged: enabled =>
+            {
+                if (!enabled) _plugin.DialogueTranslationWindow.IsOpen = false;
+                MioConfig.Save();
+            });
+
+        DrawDialogueOverlayCheckboxRow(
             layout,
             "Show source text",
             $"{suffix}TalkDialogueOverlayShowSourceText",
             ref _plugin.Config.TalkDialogueOverlayShowSourceText,
-            DefaultConfig.TalkDialogueOverlayShowSourceText,
-            onChanged: MioConfig.Save);
-
-        SettingsRows.DefaultedCheckbox(
+            DefaultConfig.TalkDialogueOverlayShowSourceText);
+        DrawDialogueOverlayCheckboxRow(
             layout,
             "Show match details",
             $"{suffix}TalkDialogueOverlayShowMatchDetails",
             ref _plugin.Config.TalkDialogueOverlayShowMatchDetails,
-            DefaultConfig.TalkDialogueOverlayShowMatchDetails,
-            onChanged: MioConfig.Save);
-
-        SettingsRows.DefaultedCheckbox(
+            DefaultConfig.TalkDialogueOverlayShowMatchDetails);
+        DrawDialogueOverlayCheckboxRow(
             layout,
             "Show match warnings",
             $"{suffix}TalkDialogueOverlayShowMatchWarnings",
             ref _plugin.Config.TalkDialogueOverlayShowMatchWarnings,
-            DefaultConfig.TalkDialogueOverlayShowMatchWarnings,
-            onChanged: MioConfig.Save);
-
-        layout.BeginRow("Enable overlay", Ui.ColourWhiteDim);
-        if (SettingsControls.ManagedCheckbox($"{suffix}TalkDialogueOverlayEnabled", ref _plugin.Config.TalkDialogueOverlayEnabled))
-        {
-            if (!_plugin.Config.TalkDialogueOverlayEnabled)
-            {
-                _plugin.DialogueTranslationWindow.IsOpen = false;
-            }
-
-            _plugin.Config.Save();
-        }
-
-        DrawDialogueOverlayAutoOpenRow(suffix, layout);
-        DrawDialogueOverlayAutoCloseRow(suffix, layout);
-        DrawDialogueOverlayShortcutRow(suffix, layout);
-    }
-
-    private void DrawDialogueOverlayAutoOpenRow(string suffix, AlignedSettingsLayout.Scope layout)
-    {
-        DrawDialogueOverlayCheckboxChildRow(
+            DefaultConfig.TalkDialogueOverlayShowMatchWarnings);
+        DrawDialogueOverlayCheckboxRow(
             layout,
             "Open automatically",
             $"{suffix}TalkDialogueOpenWindowAutomatically",
             ref _plugin.Config.TalkDialogueOpenWindowAutomatically,
-            DefaultConfig.TalkDialogueOpenWindowAutomatically,
-            last: false);
-    }
-
-    private void DrawDialogueOverlayAutoCloseRow(string suffix, AlignedSettingsLayout.Scope layout)
-    {
-        DrawDialogueOverlayCheckboxChildRow(
+            DefaultConfig.TalkDialogueOpenWindowAutomatically);
+        DrawDialogueOverlayCheckboxRow(
             layout,
             "Close automatically",
             $"{suffix}TalkDialogueCloseWindowAutomatically",
             ref _plugin.Config.TalkDialogueCloseWindowAutomatically,
-            DefaultConfig.TalkDialogueCloseWindowAutomatically,
-            last: false);
-    }
+            DefaultConfig.TalkDialogueCloseWindowAutomatically);
 
-    private void DrawDialogueOverlayShortcutRow(string suffix, AlignedSettingsLayout.Scope layout)
-    {
-        ImGui.TableNextRow();
-        ImGui.TableNextColumn();
-        SettingsControls.DrawGroupedChildLabel(layout, "Enable shortcut", _plugin.Config.TalkDialogueOverlayEnabled, last: true);
-        ImGui.TableNextColumn();
+        BeginDialogueOverlayChildRow(layout, "Enable shortcut", last: true);
         using (ImRaii.Disabled(!_plugin.Config.TalkDialogueOverlayEnabled))
         {
             if (SettingsControls.ShortcutControls(
@@ -139,32 +116,35 @@ public partial class ConfigWindow
                     _dialogueOverlayHotkeyEditor,
                     $"{suffix}TalkDialogueOverlayShortcutHotkey",
                     ref _plugin.Config.TalkDialogueOverlayShortcutHotkey,
-                    "Toggles the NPC dialogue overlay window."))
+                    "Toggles the NPC dialogue overlay.",
+                    managed: false))
             {
-                _plugin.Config.Save();
+                MioConfig.Save();
             }
         }
     }
 
-    private void DrawDialogueOverlayCheckboxChildRow(
+    private void DrawDialogueOverlayCheckboxRow(
         AlignedSettingsLayout.Scope layout,
         string label,
         string id,
         ref bool value,
-        bool defaultValue,
-        bool last)
+        bool defaultValue)
+    {
+        BeginDialogueOverlayChildRow(layout, label, last: false);
+        using var disabled = ImRaii.Disabled(!_plugin.Config.TalkDialogueOverlayEnabled);
+        if (SettingsControls.DefaultedCheckbox(id, ref value, defaultValue).ValueChanged)
+        {
+            MioConfig.Save();
+        }
+    }
+
+    private void BeginDialogueOverlayChildRow(AlignedSettingsLayout.Scope layout, string label, bool last)
     {
         ImGui.TableNextRow();
         ImGui.TableNextColumn();
         SettingsControls.DrawGroupedChildLabel(layout, label, _plugin.Config.TalkDialogueOverlayEnabled, last);
         ImGui.TableNextColumn();
-        using (ImRaii.Disabled(!_plugin.Config.TalkDialogueOverlayEnabled))
-        {
-            if (SettingsControls.DefaultedCheckbox(id, ref value, defaultValue).ValueChanged)
-            {
-                _plugin.Config.Save();
-            }
-        }
     }
 
     private void DrawDialogueRenderProfileSettings(string suffix, AlignedSettingsLayout.Scope layout)
@@ -174,7 +154,7 @@ public partial class ConfigWindow
             "The player name and gender used in translated dialogue.\n" +
             "Leave both names empty, or choose Current character, to follow the logged-in character.");
 
-        using var table = BeginConfigTable("##BTTDialogueRenderProfile", layout);
+        using var table = layout.BeginTable("##BTTDialogueRenderProfile");
         if (!table) return;
 
         DrawDialogueRenderProfileNameInput(
@@ -183,8 +163,7 @@ public partial class ConfigWindow
             $"{suffix}TalkDialogueRenderProfileFirstName",
             _plugin.Config.TalkDialogueRenderProfileFirstName,
             DefaultConfig.TalkDialogueRenderProfileFirstName,
-            value => _plugin.Config.TalkDialogueRenderProfileFirstName = value,
-            managed: true);
+            value => _plugin.Config.TalkDialogueRenderProfileFirstName = value);
 
         DrawDialogueRenderProfileNameInput(
             layout,
@@ -192,18 +171,16 @@ public partial class ConfigWindow
             $"{suffix}TalkDialogueRenderProfileLastName",
             _plugin.Config.TalkDialogueRenderProfileLastName,
             DefaultConfig.TalkDialogueRenderProfileLastName,
-            value => _plugin.Config.TalkDialogueRenderProfileLastName = value,
-            managed: true);
+            value => _plugin.Config.TalkDialogueRenderProfileLastName = value);
 
         layout.BeginRow("Gender", Ui.ColourWhiteDim);
         DrawDialogueGenderCombo(
             $"{suffix}TalkDialogueRenderProfileGender",
             _plugin.Config.TalkDialogueRenderProfileGender,
-            managed: true,
             value =>
             {
                 _plugin.Config.TalkDialogueRenderProfileGender = value;
-                _plugin.Config.Save();
+                MioConfig.Save();
                 _plugin.DialogueHandler.RefreshCurrentTranslationRendering();
             });
     }
@@ -214,27 +191,22 @@ public partial class ConfigWindow
         string id,
         string current,
         string defaultValue,
-        Action<string> onChanged,
-        bool managed = false)
+        Action<string> onChanged)
     {
         layout.BeginRow(label, Ui.ColourWhiteDim);
 
         var value = current;
-        if (!SettingsControls.DefaultedInputText(id, ref value, defaultValue, 64, width: 220, managed: managed).ValueChanged) return;
+        if (!SettingsControls.DefaultedInputText(id, ref value, defaultValue, 64, width: 220, managed: true).ValueChanged) return;
 
         onChanged(value.Trim());
-        _plugin.Config.Save();
+        MioConfig.Save();
         _plugin.DialogueHandler.RefreshCurrentTranslationRendering();
     }
 
-    private static void DrawDialogueGenderCombo(
-        string id,
-        BttDialogueGender current,
-        bool managed,
-        Action<BttDialogueGender> onChanged)
+    private static void DrawDialogueGenderCombo(string id, BttDialogueGender current, Action<BttDialogueGender> onChanged)
     {
         ImGui.SetNextItemWidth(220);
-        using var background = SettingsControls.PushManagedControlBackground(managed);
+        using var background = SettingsControls.PushManagedControlBackground();
         using var combo = ImRaii.Combo(id, current.DisplayName());
         if (!combo) return;
 
@@ -247,33 +219,19 @@ public partial class ConfigWindow
         }
     }
 
-    private static void DrawDialogueLanguageCombo(
-        string id,
-        BttLanguage current,
-        bool includeAuto,
-        bool managed,
-        Action<BttLanguage> onChanged)
+    private static void DrawDialogueLanguageCombo(string id, BttLanguage current, BttLanguage[] options, Action<BttLanguage> onChanged)
     {
-        var options = Enum.GetValues<BttLanguage>()
-            .Where(type => includeAuto || type != BttLanguage.Auto)
-            .ToArray();
-        var popupHeight = ImGui.GetTextLineHeightWithSpacing() * options.Length
-            + (ImGui.GetStyle().WindowPadding.Y * 2)
-            + ImGui.GetStyle().FramePadding.Y;
-
         ImGui.SetNextItemWidth(220);
-        ImGui.SetNextWindowSizeConstraints(new Vector2(220, popupHeight), new Vector2(320, popupHeight));
-        using var background = SettingsControls.PushManagedControlBackground(managed);
-        if (!ImGui.BeginCombo(id, current.DisplayName())) return;
+        using var background = SettingsControls.PushManagedControlBackground();
+        using var combo = ImRaii.Combo(id, current.DisplayName(), ImGuiComboFlags.HeightLargest);
+        if (!combo) return;
 
-        foreach (var type in options)
+        foreach (var language in options)
         {
-            if (ImGui.Selectable(type.DisplayName(), type == current) && type != current)
+            if (ImGui.Selectable(language.DisplayName(), language == current) && language != current)
             {
-                onChanged(type);
+                onChanged(language);
             }
         }
-
-        ImGui.EndCombo();
     }
 }

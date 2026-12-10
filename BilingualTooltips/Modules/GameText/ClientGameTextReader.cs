@@ -62,16 +62,16 @@ internal static class ClientGameTextReader
         _ => SheetLanguage.None,
     };
 
-    // the client's own language, ClientLanguage doesn't cover cn/tc/ko clients
     public static bool TryReadCurrent<T>(uint rowId, Func<T, ReadOnlySeString> read, out string text) where T : struct, IExcelRow<T>
     {
         text = string.Empty;
-        if (GetSheet<T>(SheetLanguage.None) is not { } sheet || !sheet.TryGetRow(rowId, out var row)) return false;
+        if (!TryGetCurrentRow<T>(rowId, out var row)) return false;
         text = read(row).ExtractText();
         return true;
     }
 
-    public static bool TryGetInvariantRow<T>(uint rowId, out T row) where T : struct, IExcelRow<T>
+    // the client's own language, ClientLanguage doesn't cover cn/tc/ko clients
+    public static bool TryGetCurrentRow<T>(uint rowId, out T row) where T : struct, IExcelRow<T>
     {
         row = default;
         return GetSheet<T>(SheetLanguage.None)?.TryGetRow(rowId, out row) == true;

@@ -28,25 +28,6 @@ public static class BttLanguageExtensions
         BttLanguage.Korean,
     ];
 
-    public static readonly BttLanguage[] PackageLanguages =
-    [
-        BttLanguage.Japanese,
-        BttLanguage.English,
-        BttLanguage.German,
-        BttLanguage.French,
-        BttLanguage.SimplifiedChinese,
-        BttLanguage.TraditionalChinese,
-        BttLanguage.Korean,
-    ];
-
-    public static readonly BttLanguage[] GameClientLanguages =
-    [
-        BttLanguage.Japanese,
-        BttLanguage.English,
-        BttLanguage.German,
-        BttLanguage.French,
-    ];
-
     public static BttLanguage ResolveInput(this BttLanguage language) =>
         language != BttLanguage.Auto
             ? language

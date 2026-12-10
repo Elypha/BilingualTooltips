@@ -1,11 +1,7 @@
-using BilingualTooltips.Modules.Dialogue.Data;
-
 namespace BilingualTooltips.Modules.Dialogue;
 
 public sealed class DialogueShardRequirement : IEquatable<DialogueShardRequirement>
 {
-    public static DialogueShardRequirement Empty { get; } = new(new HashSet<BttLanguage>(), new HashSet<BttLanguage>());
-
     public IReadOnlySet<BttLanguage> TemplateShards { get; }
     public IReadOnlySet<BttLanguage> MatchShards { get; }
     public bool RequiresStore => TemplateShards.Count > 0 || MatchShards.Count > 0;
@@ -44,8 +40,6 @@ public sealed class DialogueShardRequirement : IEquatable<DialogueShardRequireme
 
         return new DialogueShardRequirement(templateShards, matchShards);
     }
-
-    public bool IsSatisfiedBy(DialogueStore store) => store.HasPreparedShards(this);
 
     public bool Equals(DialogueShardRequirement? other) =>
         other != null

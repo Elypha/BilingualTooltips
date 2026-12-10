@@ -1,4 +1,5 @@
 using BilingualTooltips.Modules.GameText;
+using BilingualTooltips.Modules.Package;
 using Dalamud.Plugin.Ipc;
 
 namespace BilingualTooltips.Modules.Ipc;
@@ -18,14 +19,13 @@ public sealed class GameTextIpc : IDisposable
     private readonly ICallGateProvider<string, uint[], string, string, string?[]?> _getGameTexts;
     private readonly ICallGateProvider<string[], string[], object?> _gameTextChanged;
 
-    // languages the client doesn't have, only these come from the package
-    private readonly BttLanguage[] _packageLanguages;
+    private readonly BttLanguage[] _missingLanguages;
 
     private readonly Lock _lock = new();
     private readonly Dictionary<string, Dictionary<string, BttLanguage[]>> _requests = new(StringComparer.Ordinal);
     private readonly HashSet<(string Caller, string Consumer)> _warnedCallers = [];
     private readonly HashSet<string> _loggedFailures = new(StringComparer.Ordinal);
-    private readonly Dictionary<BttLanguage, (GameTextLoadState State, GameTextShard? Shard)> _snapshots = [];
+    private readonly Dictionary<BttLanguage, (PackageDataState State, GameTextShard? Shard)> _snapshots = [];
     private volatile bool _isDisposed;
 
     private GameTextStoreProvider Store => _plugin.GameTextStoreProvider;
@@ -33,7 +33,7 @@ public sealed class GameTextIpc : IDisposable
     public GameTextIpc(BilingualTooltipsPlugin plugin)
     {
         _plugin = plugin;
-        _packageLanguages = BttLanguageExtensions.PackageLanguages.Where(static language => !ClientGameTextReader.HasLanguage(language)).ToArray();
+        _missingLanguages = BttLanguageExtensions.AllLanguages.Where(static language => !ClientGameTextReader.HasLanguage(language)).ToArray();
 
         var pi = Service.PluginInterface;
         _initialized = pi.GetIpcProvider<object?>(Prefix + "Initialized");
@@ -86,7 +86,7 @@ public sealed class GameTextIpc : IDisposable
             CheckCaller(_requestGameText.GetContext(), consumer);
             var wanted = languages
                 .Select(ParseLanguage)
-                .Where(language => _packageLanguages.Contains(language))
+                .Where(language => _missingLanguages.Contains(language))
                 .Distinct()
                 .ToArray();
             lock (_lock)
@@ -179,13 +179,13 @@ public sealed class GameTextIpc : IDisposable
             var parsed = ParseLanguage(language);
             if (sheet == null || field == null || parsed == BttLanguage.Off || !GameTextColumns.TryGet(sheet, field, out _))
                 return "Unsupported";
-            if (!_packageLanguages.Contains(parsed)) return "Ready";
+            if (!_missingLanguages.Contains(parsed)) return "Ready";
 
             return Store.GetState(parsed) switch
             {
-                GameTextLoadState.Ready => Store.HasColumn(sheet, field, parsed) == true ? "Ready" : "Unavailable",
-                GameTextLoadState.NotLoaded => "NotRequested",
-                GameTextLoadState.Loading => "Loading",
+                PackageDataState.Ready => Store.HasColumn(sheet, field, parsed) == true ? "Ready" : "Unavailable",
+                PackageDataState.NotLoaded => "NotRequested",
+                PackageDataState.Loading => "Loading",
                 _ => "Unavailable",
             };
         }
@@ -237,7 +237,7 @@ public sealed class GameTextIpc : IDisposable
         var parsed = ParseLanguage(language);
         if (sheet == null || field == null || parsed == BttLanguage.Off || !GameTextColumns.TryGet(sheet, field, out var column)) return null;
 
-        if (!_packageLanguages.Contains(parsed))
+        if (!_missingLanguages.Contains(parsed))
             return rowId => column.Row(rowId) is { } row ? column.ReadClient(row, parsed) : null;
         return rowId => column.Row(rowId) is { } row && Store.TryGet(sheet, field, row, parsed, out var text) ? text : null;
     }
@@ -247,7 +247,7 @@ public sealed class GameTextIpc : IDisposable
     private void UpdateSnapshots(bool report)
     {
         List<string>? changed = null;
-        foreach (var language in _packageLanguages)
+        foreach (var language in _missingLanguages)
         {
             var snapshot = Store.Snapshot(language);
             if (_snapshots.TryGetValue(language, out var last)

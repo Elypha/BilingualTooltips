@@ -61,7 +61,6 @@ public sealed class DialogueTemplate
         }
     }
 
-    // no part count, read till the end. null when it has an unknown op
     private static DialogueTemplate? ReadTemplate(ReadOnlySpan<byte> data)
     {
         if (data.IsEmpty) return Empty;

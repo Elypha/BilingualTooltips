@@ -1,7 +1,6 @@
 using BilingualTooltips.Modules.Lookup;
 using BilingualTooltips.Modules.GameText;
 using Dalamud.Game.Addon.Lifecycle;
-using Dalamud.Game.Gui;
 using Miosuke.UserActions;
 
 namespace BilingualTooltips.Modules;
@@ -12,7 +11,7 @@ enum TooltipDetailAddon
     ActionDetail,
 }
 
-public sealed class TooltipHandler
+public sealed class TooltipHandler : IDisposable
 {
     private readonly BilingualTooltipsPlugin _plugin;
     private readonly TooltipDetailController _itemDetailController;
@@ -25,12 +24,14 @@ public sealed class TooltipHandler
             TooltipDetailAddonContract.ItemDetail,
             ShouldShowTranslations,
             ResolveItemDetailContent,
-            GetItemDetailAppearance);
+            GetItemDetailAppearance,
+            RecordLookup);
         _actionDetailController = new TooltipDetailController(
             TooltipDetailAddonContract.ActionDetail,
             ShouldShowTranslations,
             ResolveActionDetailContent,
-            GetActionDetailAppearance);
+            GetActionDetailAppearance,
+            RecordLookup);
     }
 
     public void StartHook()
@@ -39,17 +40,11 @@ public sealed class TooltipHandler
         Register(_actionDetailController);
     }
 
-    public void StopHook()
+    public void Dispose()
     {
         Unregister(_itemDetailController);
         Unregister(_actionDetailController);
-    }
-
-    public void Dispose()
-    {
-        StopHook();
-        _itemDetailController.ReleaseCurrent();
-        _actionDetailController.ReleaseCurrent();
+        ReleaseAllCurrent();
     }
 
     internal void ReleaseCurrent(TooltipDetailAddon addon, TooltipDetailParts parts = TooltipDetailParts.All)
@@ -109,9 +104,7 @@ public sealed class TooltipHandler
                 : string.Empty;
 
         if (string.IsNullOrWhiteSpace(name) && string.IsNullOrWhiteSpace(description)) return null;
-
-        _plugin.RecordLookup(BttLookupKey.Item(itemId), ResolveItemDisplayName(itemId));
-        return new TooltipDetailContent(name, description);
+        return new TooltipDetailContent(BttLookupKey.Item(itemId), name, description);
     }
 
     private TooltipDetailContent? ResolveActionDetailContent()
@@ -120,65 +113,47 @@ public sealed class TooltipHandler
         var descriptionLanguage = _plugin.Config.LanguageActionTooltipDescription;
         if (nameLanguage == BttLanguage.Off && descriptionLanguage == BttLanguage.Off) return null;
 
-        var action = Service.GameGui.HoveredAction;
-        if (action.ActionId == 0) return null;
+        if (!GameTextResolver.TryGetActionReference(Service.GameGui.HoveredAction, out var reference)) return null;
 
         var name = nameLanguage != BttLanguage.Off
-            && GameTextResolver.TryGetActionTooltip(action, nameLanguage, out var nameText)
+            && GameTextResolver.TryGetActionTooltip(reference, nameLanguage, out var nameText)
                 ? nameText.Name
                 : string.Empty;
         var description = descriptionLanguage != BttLanguage.Off
-            && GameTextResolver.TryGetActionTooltip(action, descriptionLanguage, out var descriptionText)
+            && GameTextResolver.TryGetActionTooltip(reference, descriptionLanguage, out var descriptionText)
                 ? descriptionText.Description
                 : string.Empty;
 
         if (string.IsNullOrWhiteSpace(name) && string.IsNullOrWhiteSpace(description)) return null;
-
-        if (GameTextResolver.TryGetActionReference(action, out var reference))
-        {
-            _plugin.RecordLookup(BttLookupKey.Action(reference), ResolveActionDisplayName(action));
-        }
-
-        return new TooltipDetailContent(name, description);
+        return new TooltipDetailContent(BttLookupKey.Action(reference), name, description);
     }
 
     private TooltipDetailAppearance GetItemDetailAppearance() => new(
-        (ushort)_plugin.Config.ItemNameColourKey,
-        (ushort)_plugin.Config.ItemDescriptionColourKey,
-        _plugin.Config.OffsetItemNameTranslation,
-        _plugin.Config.OffsetItemNameNative,
-        _plugin.Config.TooltipNameMaxLineWidth,
-        _plugin.Config.TooltipDescriptionDividerGapBefore,
-        _plugin.Config.TooltipDescriptionDividerGapAfter);
+        NameColourKey: (ushort)_plugin.Config.ItemNameColourKey,
+        DescriptionColourKey: (ushort)_plugin.Config.ItemDescriptionColourKey,
+        NameTranslationOffset: _plugin.Config.OffsetItemNameTranslation,
+        NativeNameOffset: _plugin.Config.OffsetItemNameNative,
+        NameMaxLineWidth: _plugin.Config.TooltipNameMaxLineWidth,
+        DescriptionDividerGapBefore: _plugin.Config.TooltipDescriptionDividerGapBefore,
+        DescriptionDividerGapAfter: _plugin.Config.TooltipDescriptionDividerGapAfter);
 
     private TooltipDetailAppearance GetActionDetailAppearance() => new(
-        (ushort)_plugin.Config.ActionNameColourKey,
-        (ushort)_plugin.Config.ActionDescriptionColourKey,
-        _plugin.Config.OffsetActionNameTranslation,
-        _plugin.Config.OffsetActionNameNative,
-        _plugin.Config.TooltipNameMaxLineWidth,
-        _plugin.Config.TooltipDescriptionDividerGapBefore,
-        _plugin.Config.TooltipDescriptionDividerGapAfter);
+        NameColourKey: (ushort)_plugin.Config.ActionNameColourKey,
+        DescriptionColourKey: (ushort)_plugin.Config.ActionDescriptionColourKey,
+        NameTranslationOffset: _plugin.Config.OffsetActionNameTranslation,
+        NativeNameOffset: _plugin.Config.OffsetActionNameNative,
+        NameMaxLineWidth: _plugin.Config.TooltipNameMaxLineWidth,
+        DescriptionDividerGapBefore: _plugin.Config.TooltipDescriptionDividerGapBefore,
+        DescriptionDividerGapAfter: _plugin.Config.TooltipDescriptionDividerGapAfter);
 
-    private static string ResolveItemDisplayName(ulong itemId)
+    private void RecordLookup(BttLookupKey key) => _plugin.RecordLookup(key, DisplayName(key));
+
+    private static string DisplayName(BttLookupKey key)
     {
-        var clientLanguage = ClientGameTextReader.CurrentLanguage;
-        if (GameTextResolver.TryGetItemTooltip(itemId, clientLanguage, out var clientText)
-            && !string.IsNullOrWhiteSpace(clientText.Name))
-            return clientText.Name;
-
-        return BttLookupDisplay.DisplayId(BttLookupKey.Item(itemId));
-    }
-
-    private static string ResolveActionDisplayName(HoveredAction action)
-    {
-        var clientLanguage = ClientGameTextReader.CurrentLanguage;
-        if (GameTextResolver.TryGetActionTooltip(action, clientLanguage, out var clientText)
-            && !string.IsNullOrWhiteSpace(clientText.Name))
-            return clientText.Name;
-
-        return GameTextResolver.TryGetActionReference(action, out var reference)
-            ? BttLookupDisplay.DisplayId(BttLookupKey.Action(reference))
-            : "Action";
+        var language = ClientGameTextReader.CurrentLanguage;
+        var name = key.TryGetItem(out var itemId) && GameTextResolver.TryGetItemTooltip(itemId, language, out var itemText) ? itemText.Name
+            : key.TryGetAction(out var action) && GameTextResolver.TryGetActionTooltip(action, language, out var actionText) ? actionText.Name
+            : string.Empty;
+        return string.IsNullOrWhiteSpace(name) ? BttLookupDisplay.DisplayId(key) : name;
     }
 }

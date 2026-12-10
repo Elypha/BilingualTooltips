@@ -1,5 +1,4 @@
 using Dalamud.Game.Gui;
-using Dalamud.Utility;
 using Lumina.Excel;
 using Lumina.Excel.Sheets;
 using Lumina.Text.ReadOnly;
@@ -53,16 +52,11 @@ internal static class GameTextColumns
         var sheet = GameTextResolver.ItemSheet(eventItem);
         return
         [
-            new(sheet, Name, id => ItemRow(id, eventItem), (id, language) => GameTextResolver.ReadClientItemName(id, eventItem, language)),
-            new(sheet, Description, id => ItemRow(id, eventItem), (id, language) => GameTextResolver.ReadClientItemDescription(id, eventItem, language)),
+            new(sheet, Name, Row, (id, language) => GameTextResolver.ReadClientItemName(id, eventItem, language)),
+            new(sheet, Description, Row, (id, language) => GameTextResolver.ReadClientItemDescription(id, eventItem, language)),
         ];
-    }
 
-    // hq and collectable ids go to the base item, event items have their own sheet
-    private static uint? ItemRow(uint id, bool eventItem)
-    {
-        if (id >= (uint)ItemKind.EventItem != eventItem) return null;
-        return eventItem ? id : ItemUtil.GetBaseId(id).ItemId;
+        uint? Row(uint id) => GameTextResolver.ItemRow(id, out var isEventItem) is var row && isEventItem == eventItem ? row : null;
     }
 
     private static GameTextColumn[] ActionColumns(DetailKind kind)

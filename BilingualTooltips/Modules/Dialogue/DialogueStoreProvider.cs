@@ -8,7 +8,6 @@ public sealed class DialogueStoreProvider : IDisposable
 {
     public const string TalkRuntimeConsumer = "talk-runtime";
 
-    private readonly BilingualTooltipsPlugin _plugin;
     private readonly Lock _lock = new();
     private readonly Dictionary<string, DialogueShardRequirement> _requirements = new(StringComparer.Ordinal);
 
@@ -19,13 +18,8 @@ public sealed class DialogueStoreProvider : IDisposable
     private int _generation;
     private Task? _prepareTask;
     private CancellationTokenSource? _prepareCancellationTokenSource;
-    private volatile string _status = "Not loaded";
+    private PackageDataState _state;
     private volatile bool _disposed;
-
-    public DialogueStoreProvider(BilingualTooltipsPlugin plugin)
-    {
-        _plugin = plugin;
-    }
 
     public int Generation => Volatile.Read(ref _generation);
 
@@ -68,13 +62,7 @@ public sealed class DialogueStoreProvider : IDisposable
         {
             if (!_requirements.Remove(consumer)) return;
 
-            _version++;
-            _prepareCancellationTokenSource?.Cancel();
-            if (_requirements.Count == 0)
-            {
-                DropStoreLocked("Not loaded");
-                _preparedVersion = _version;
-            }
+            OnRequirementsChangedLocked();
         }
 
         StartPrepareIfNeeded();
@@ -85,9 +73,9 @@ public sealed class DialogueStoreProvider : IDisposable
         lock (_lock)
         {
             _version++;
-            _preparedVersion = _requirements.Count == 0 ? _version : -1;
             _prepareCancellationTokenSource?.Cancel();
-            DropStoreLocked("Not loaded");
+            DropStoreLocked(PackageDataState.NotLoaded);
+            if (_requirements.Count == 0) _preparedVersion = _version;
         }
 
         StartPrepareIfNeeded();
@@ -99,7 +87,7 @@ public sealed class DialogueStoreProvider : IDisposable
         {
             if (_requirements.Count == 0) return [];
 
-            var rows = new List<LoadedData> { new("Dialogue entries", null, _store != null ? "Loaded" : _status, _requirements.Keys.ToArray()) };
+            var rows = new List<LoadedData> { new("Dialogue entries", null, _store != null ? PackageDataState.Ready : _state, _requirements.Keys.ToArray()) };
             foreach (var language in BttLanguageExtensions.AllLanguages)
             {
                 AddShard("Dialogue matching", language, _store?.HasMatchShard(language) == true, static requirement => requirement.MatchShards);
@@ -115,7 +103,7 @@ public sealed class DialogueStoreProvider : IDisposable
             void AddShard(string data, BttLanguage language, bool loaded, Func<DialogueShardRequirement, IReadOnlySet<BttLanguage>> shards)
             {
                 var usedBy = _requirements.Where(pair => shards(pair.Value).Contains(language)).Select(pair => pair.Key).ToArray();
-                if (usedBy.Length > 0) rows.Add(new LoadedData(data, language, loaded ? "Loaded" : _status, usedBy));
+                if (usedBy.Length > 0) rows.Add(new LoadedData(data, language, loaded ? PackageDataState.Ready : _state, usedBy));
             }
         }
     }
@@ -124,7 +112,7 @@ public sealed class DialogueStoreProvider : IDisposable
     {
         lock (_lock)
         {
-            if (_store != null && requirement.IsSatisfiedBy(_store))
+            if (_store != null && _store.HasPreparedShards(requirement))
             {
                 store = _store;
                 return true;
@@ -143,7 +131,7 @@ public sealed class DialogueStoreProvider : IDisposable
         {
             _prepareCancellationTokenSource?.Cancel();
             _requirements.Clear();
-            DropStoreLocked("Not loaded");
+            DropStoreLocked(PackageDataState.NotLoaded);
         }
     }
 
@@ -159,7 +147,7 @@ public sealed class DialogueStoreProvider : IDisposable
             _prepareCancellationTokenSource?.Dispose();
             _prepareCancellationTokenSource = new CancellationTokenSource();
             var cancellationTokenSource = _prepareCancellationTokenSource;
-            _prepareTask = Task.Run(() => PrepareLoop(cancellationTokenSource.Token), cancellationTokenSource.Token);
+            _prepareTask = Task.Run(() => Prepare(cancellationTokenSource.Token), cancellationTokenSource.Token);
             _prepareTask.ContinueWith(
                 _ => StartPrepareIfNeeded(),
                 CancellationToken.None,
@@ -168,78 +156,75 @@ public sealed class DialogueStoreProvider : IDisposable
         }
     }
 
-    private void PrepareLoop(CancellationToken cancellationToken)
+    private void Prepare(CancellationToken cancellationToken)
     {
         try
         {
-            while (!cancellationToken.IsCancellationRequested && !_disposed)
+            DialogueShardRequirement requirement;
+            DialogueStore? currentStore;
+            DateTime currentInstalledAt;
+            int version;
+
+            lock (_lock)
             {
-                DialogueShardRequirement requirement;
-                DialogueStore? currentStore;
-                DateTime currentInstalledAt;
-                int version;
-
-                lock (_lock)
+                version = _version;
+                requirement = DialogueShardRequirement.Merge(_requirements.Values);
+                if (!requirement.RequiresStore)
                 {
-                    version = _version;
-                    requirement = DialogueShardRequirement.Merge(_requirements.Values);
-                    if (!requirement.RequiresStore)
-                    {
-                        DropStoreLocked("Not loaded");
-                        _preparedVersion = version;
-                        return;
-                    }
-
-                    currentStore = _store;
-                    currentInstalledAt = _storeInstalledAt;
-                    _status = currentStore == null ? "Loading data" : "Preparing data";
-                }
-
-                var installed = File.Exists(PackagePaths.InstalledInfo);
-                var installedAt = installed ? File.GetLastWriteTimeUtc(PackagePaths.InstalledInfo) : default;
-                var store = !installed ? null
-                    : currentStore != null && currentInstalledAt == installedAt ? currentStore
-                    : DialogueStore.Load();
-                if (store == null)
-                {
-                    lock (_lock)
-                    {
-                        if (version != _version) continue;
-
-                        DropStoreLocked(installed ? "No dialogue in the resource package" : "No resource package installed");
-                        _preparedVersion = version;
-                    }
-
-                    return;
-                }
-
-                cancellationToken.ThrowIfCancellationRequested();
-                store.PrepareShards(requirement, cancellationToken);
-                cancellationToken.ThrowIfCancellationRequested();
-
-                lock (_lock)
-                {
-                    if (version != _version) continue;
-
-                    store.TrimTo(requirement);
-                    _store = store;
-                    _storeInstalledAt = installedAt;
-                    _status = $"Loaded {store.EntryCount:N0} entries";
+                    DropStoreLocked(PackageDataState.NotLoaded);
                     _preparedVersion = version;
-                    AdvanceGenerationLocked();
                     return;
                 }
+
+                currentStore = _store;
+                currentInstalledAt = _storeInstalledAt;
+                _state = PackageDataState.Loading;
+            }
+
+            var installed = File.Exists(PackagePaths.InstalledInfo);
+            var installedAt = installed ? File.GetLastWriteTimeUtc(PackagePaths.InstalledInfo) : default;
+            var store = !installed ? null
+                : currentStore != null && currentInstalledAt == installedAt ? currentStore
+                : DialogueStore.Load();
+            if (store == null)
+            {
+                lock (_lock)
+                {
+                    if (version != _version) return;
+
+                    // an installed package always has the entries file
+                    DropStoreLocked(installed ? PackageDataState.Failed : PackageDataState.PackageMissing);
+                    _preparedVersion = version;
+                }
+
+                return;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            store.PrepareShards(requirement, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            lock (_lock)
+            {
+                if (version != _version) return;
+
+                store.TrimTo(requirement);
+                _store = store;
+                _storeInstalledAt = installedAt;
+                _state = PackageDataState.Ready;
+                _preparedVersion = version;
+                AdvanceGenerationLocked();
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // Expected when requirements change or the plugin is disposed.
+            // requirements changed or the plugin is unloading
         }
         catch (Exception ex)
         {
             lock (_lock)
             {
-                DropStoreLocked("Failed to load dialogue data");
+                DropStoreLocked(PackageDataState.Failed);
                 _preparedVersion = _version;
             }
 
@@ -253,16 +238,16 @@ public sealed class DialogueStoreProvider : IDisposable
         _prepareCancellationTokenSource?.Cancel();
         if (_requirements.Count == 0)
         {
-            DropStoreLocked("Not loaded");
+            DropStoreLocked(PackageDataState.NotLoaded);
             _preparedVersion = _version;
         }
     }
 
-    private void DropStoreLocked(string status)
+    private void DropStoreLocked(PackageDataState state)
     {
         _store = null;
         _storeInstalledAt = default;
-        _status = status;
+        _state = state;
         AdvanceGenerationLocked();
     }
 

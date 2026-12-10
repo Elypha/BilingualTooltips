@@ -1,10 +1,10 @@
-using BilingualTooltips.Assets;
 using BilingualTooltips.Modules.Dialogue;
+using BilingualTooltips.Modules.Lookup;
 using Miosuke.UiHelper;
 
 namespace BilingualTooltips.Windows;
 
-public sealed class DialogueTranslationWindow : Window, IDisposable
+public sealed class DialogueTranslationWindow : Window
 {
     private const float PanelRounding = 8f;
     private const float PanelBorderThickness = 1f;
@@ -13,12 +13,11 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
     private const long PendingStateGraceMilliseconds = 300;
     private const long ReportCopiedMilliseconds = 1500;
     private const string UncertainHint =
-        "This translation may be wrong: the line may be missing from the dialogue package,\n" +
+        "This translation may be wrong: the line may be missing from the resource package,\n" +
         "or the plugin cannot tell which of several translations fits.\n" +
         "Click to copy a report for the developer.";
     private const string NotFoundHint =
-        "This line is missing from the dialogue package.\nClick to copy a report for the developer.";
-    private const float DragHandleHeight = 24f;
+        "This line is missing from the resource package.\nClick to copy a report for the developer.";
     private const float DragHandleGap = 10f;
     private const float CloseButtonSize = 18f;
     private const float BodyTop = 16f;
@@ -40,13 +39,13 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
     private static readonly Vector4 SecondaryTextColour = Ui.HslaToDecimal(42, 0.10, 0.72, 0.86);
     private static readonly Vector4 WarningTextColour = Ui.HslaToDecimal(42, 0.75, 0.72);
     private static readonly Vector4 ErrorTextColour = Ui.HslaToDecimal(0, 0.75, 0.68);
-    private static readonly Vector4 SeparatorColour = new(1f, 1f, 1f, 0.14f);
     private static readonly Vector4 CloseButtonColour = new(1f, 1f, 1f, 0.42f);
     private static readonly Vector4 CloseButtonHoverColour = new(1f, 1f, 1f, 0.84f);
     private static readonly Vector4 SpeakerLabelBackgroundColour = Ui.HslaToDecimal(210, 0.18, 0.13, 0.92);
     private static readonly Vector4 SpeakerLabelFadeColour = Ui.HslaToDecimal(210, 0.18, 0.13, 0.00);
 
     private readonly BilingualTooltipsPlugin _plugin;
+    private IDisposable? _theme;
     private IDisposable? _overlayStyle;
     private IDisposable? _overlayColours;
     private DialogueTranslationState? _settledState;
@@ -69,24 +68,15 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
         RespectCloseHotkey = false;
     }
 
-    public void Dispose()
-    {
-    }
-
     public override void PreDraw()
     {
-        if (_plugin.Config.EnableTheme)
-        {
-            _plugin.PluginTheme.Push();
-            _plugin.PluginThemeEnabled = true;
-        }
-
+        _theme = _plugin.PushTheme();
         PushOverlayWindowStyle();
     }
 
     public override void OnOpen()
     {
-        // don't show the last line of a previous talk
+        // opened for a new line, don't show the previous one while the new one is matched
         _settledState = null;
         _pendingState = null;
     }
@@ -94,12 +84,8 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
     public override void PostDraw()
     {
         PopOverlayWindowStyle();
-
-        if (_plugin.PluginThemeEnabled)
-        {
-            _plugin.PluginTheme.Pop();
-            _plugin.PluginThemeEnabled = false;
-        }
+        _theme?.Dispose();
+        _theme = null;
     }
 
     private void PushOverlayWindowStyle()
@@ -121,6 +107,8 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
 
     public override void Draw()
     {
+        // only the window itself takes these, not its tooltips
+        PopOverlayWindowStyle();
         DrawDialoguePanel(SelectDisplayedState(_plugin.DialogueHandler.State));
     }
 
@@ -171,7 +159,7 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
         using (ImRaii.PushColor(ImGuiCol.ChildBg, new Vector4(0f, 0f, 0f, 0f)))
         // fixed size, long text scrolls with the wheel and fades out instead of showing a scrollbar
         using (var child = ImRaii.Child(
-                   "##BTTDialogueFloatingNotePanel",
+                   "##BTTDialogueOverlayContent",
                    contentSize,
                    false,
                    ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoScrollbar))
@@ -201,8 +189,7 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
             return buttonPos.X + CloseButtonSize;
 
         var buttonSize = new Vector2(CloseButtonSize);
-        var buttonMax = buttonPos + buttonSize;
-        var hovered = ImGui.IsMouseHoveringRect(buttonPos, buttonMax, false);
+        var hovered = IsButtonHovered(buttonPos, buttonSize);
         if (hovered && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
         {
             ImGui.SetClipboardText(_plugin.DialogueHandler.BuildReport(state!));
@@ -237,16 +224,20 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
         }
 
         ImGui.SetCursorPos(Vector2.Zero);
-        var contentWidth = ImGui.GetContentRegionAvail().X;
-        var contentLayout = new ContentLayout(0f, contentWidth, contentWidth);
-        DrawStateContent(state, contentLayout);
+        DrawStateContent(state);
         DrawOverflowFades();
     }
 
+    // the buttons overlap the content child, so check the whole window rather than an item, and not other windows on top
+    private static bool IsButtonHovered(Vector2 position, Vector2 size) =>
+        ImGui.IsWindowHovered(ImGuiHoveredFlags.ChildWindows)
+        && ImGui.IsMouseHoveringRect(position, position + size, false);
+
+    // only above the content, the child takes the mouse below
     private static void DrawWindowDragHandle(Vector2 panelMin, float width)
     {
         ImGui.SetCursorScreenPos(panelMin);
-        ImGui.InvisibleButton("##BTTDialogueDragHandle", new Vector2(Math.Max(1f, width), DragHandleHeight));
+        ImGui.InvisibleButton("##BTTDialogueDragHandle", new Vector2(Math.Max(1f, width), BodyTop));
         if (ImGui.IsItemActive() && ImGui.IsMouseDragging(ImGuiMouseButton.Left))
         {
             ImGui.SetWindowPos(ImGui.GetWindowPos() + ImGui.GetIO().MouseDelta);
@@ -257,8 +248,7 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
     {
         var buttonPos = panelMin + new Vector2(panelSize.X - CloseButtonSize, 0f) + CloseButtonOffsetFromTopRight;
         var buttonSize = new Vector2(CloseButtonSize);
-        var buttonMax = buttonPos + buttonSize;
-        var hovered = ImGui.IsMouseHoveringRect(buttonPos, buttonMax, false);
+        var hovered = IsButtonHovered(buttonPos, buttonSize);
         if (hovered && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
         {
             IsOpen = false;
@@ -350,9 +340,9 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
         }
     }
 
-    private static void DrawSpeakerLabel(string speakerName, Vector2 panelMin)
+    private void DrawSpeakerLabel(string speakerName, Vector2 panelMin)
     {
-        using var font = Data.TranslatedUiFont.Push();
+        using var font = _plugin.TranslationFonts.Ui.Push();
         if (speakerName.Length == 0) return;
 
         var drawList = ImGui.GetWindowDrawList();
@@ -384,98 +374,65 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
         drawList.AddText(textPos, ImGui.GetColorU32(SpeakerTextColour), speakerName);
     }
 
-    private void DrawStateContent(DialogueTranslationState state, ContentLayout layout)
+    private void DrawStateContent(DialogueTranslationState state)
     {
         switch (state.Status)
         {
             case DialogueTranslationStatus.Ok:
-                DrawTranslation(state, layout);
+                DrawTranslation(state);
                 break;
             case DialogueTranslationStatus.Searching:
-                DrawBodyText("Searching...", SecondaryTextColour, layout);
-                DrawSourceText(state, layout);
+                DrawBodyText("Searching...", SecondaryTextColour);
+                DrawSourceText(state);
                 break;
             case DialogueTranslationStatus.Loading:
-                DrawBodyText("Loading dialogue data...", SecondaryTextColour, layout);
-                DrawSourceText(state, layout);
+                DrawBodyText("Loading dialogue data...", SecondaryTextColour);
+                DrawSourceText(state);
                 break;
             case DialogueTranslationStatus.NoData:
-                DrawBodyText("No local dialogue package is loaded.", WarningTextColour, layout);
-                DrawSourceText(state, layout);
+                DrawBodyText(BttLookupDisplay.NoDialogueDataMessage, WarningTextColour);
+                DrawSourceText(state);
                 break;
             case DialogueTranslationStatus.NotFound:
-                DrawBodyText("This line is not in the dialogue package.", WarningTextColour, layout);
-                DrawSourceText(state, layout);
+                DrawBodyText("This line isn't in the resource package.", WarningTextColour);
+                DrawSourceText(state);
                 break;
             default:
-                DrawBodyText("No dialogue captured yet.", SecondaryTextColour, layout);
+                DrawBodyText("No dialogue captured yet.", SecondaryTextColour);
                 break;
         }
     }
 
-    private void DrawTranslation(DialogueTranslationState state, ContentLayout layout)
+    private void DrawTranslation(DialogueTranslationState state)
     {
-        DrawBodyText(state.TargetText, BodyTextColour, layout);
+        DrawBodyText(state.TargetText, BodyTextColour);
 
         if (!HasMatchDetails(state) && !HasSourceText(state)) return;
 
-        DrawSubtleSeparator(layout);
-        DrawMatchDetails(state, layout);
-        DrawSourceText(state, layout);
+        UiParts.SubtleSeparator();
+        if (HasMatchDetails(state)) DrawSecondaryText(BuildMatchDetails(state), SecondaryTextColour);
+        DrawSourceText(state);
     }
 
-    private void DrawMatchDetails(DialogueTranslationState state, ContentLayout layout)
+    private void DrawSourceText(DialogueTranslationState state)
     {
-        if (!HasMatchDetails(state)) return;
-
-        var details = BuildMatchDetails(state);
-        DrawSecondaryText(details, SecondaryTextColour, layout);
+        if (HasSourceText(state)) DrawBodyText(state.SourceText, SecondaryTextColour);
     }
 
-    private void DrawSourceText(DialogueTranslationState state, ContentLayout layout)
-    {
-        if (!HasSourceText(state)) return;
-
-        DrawBodyText(state.SourceText, SecondaryTextColour, layout);
-    }
-
-    private static void DrawBodyText(string text, Vector4 textColour, ContentLayout layout)
+    private void DrawBodyText(string text, Vector4 textColour)
     {
         if (string.IsNullOrWhiteSpace(text)) return;
 
-        SetContentColumn(layout);
-        using (Data.DialogueCjkBody20.Push())
+        using (_plugin.TranslationFonts.Body.Push())
         using (ImRaii.PushColor(ImGuiCol.Text, textColour))
-        using (new TextWrapScope(layout.WrapLocalX))
-        {
             ImGui.TextWrapped(text);
-        }
     }
 
-    private static void DrawSecondaryText(string text, Vector4 textColour, ContentLayout layout)
+    private void DrawSecondaryText(string text, Vector4 textColour)
     {
-        if (string.IsNullOrWhiteSpace(text)) return;
-
-        SetContentColumn(layout);
-        using (Data.TranslatedUiFont.Push())
+        using (_plugin.TranslationFonts.Ui.Push())
         using (ImRaii.PushColor(ImGuiCol.Text, textColour))
-        using (new TextWrapScope(layout.WrapLocalX))
-        {
             ImGui.TextWrapped(text);
-        }
-    }
-
-    private static void DrawSubtleSeparator(ContentLayout layout)
-    {
-        var style = ImGui.GetStyle();
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + style.ItemSpacing.Y);
-        SetContentColumn(layout);
-        var start = ImGui.GetCursorScreenPos();
-        ImGui.GetWindowDrawList().AddLine(
-            start,
-            start with { X = start.X + layout.Width },
-            ImGui.GetColorU32(SeparatorColour));
-        ImGui.Dummy(new Vector2(layout.Width, style.ItemSpacing.Y));
     }
 
     private bool HasMatchDetails(DialogueTranslationState state) =>
@@ -495,29 +452,5 @@ public sealed class DialogueTranslationWindow : Window, IDisposable
             (false, true) => state.Key,
             _ => "",
         };
-    }
-
-    private static void SetContentColumn(ContentLayout layout)
-    {
-        var cursor = ImGui.GetCursorPos();
-        if (Math.Abs(cursor.X - layout.LocalX) > 0.01f)
-        {
-            ImGui.SetCursorPos(new Vector2(layout.LocalX, cursor.Y));
-        }
-    }
-
-    private readonly record struct ContentLayout(float LocalX, float WrapLocalX, float Width);
-
-    private readonly struct TextWrapScope : IDisposable
-    {
-        public TextWrapScope(float wrapLocalX)
-        {
-            ImGui.PushTextWrapPos(wrapLocalX);
-        }
-
-        public void Dispose()
-        {
-            ImGui.PopTextWrapPos();
-        }
     }
 }

@@ -2,7 +2,6 @@ using System.Buffers.Binary;
 
 namespace BilingualTooltips.Modules.Package;
 
-// reads package data front to back, running past the end throws
 internal ref struct PackageReader
 {
     private static readonly Encoding StrictUtf8 = new UTF8Encoding(false, true);

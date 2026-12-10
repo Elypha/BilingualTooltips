@@ -9,13 +9,9 @@ namespace BilingualTooltips.Modules;
 
 public unsafe partial class ContentsFinderHandler
 {
-    private readonly object _contentsFinderConfirmIdentityLock = new();
+    // written by cfpop on a thread-pool task, read on the framework thread
+    private readonly Lock _contentsFinderConfirmIdentityLock = new();
     private ContentsFinderConfirmIdentity? _contentsFinderConfirmIdentity;
-
-    private void ContentsFinderConfirmPostSetupHandler(AddonEvent type, AddonArgs args)
-    {
-        _contentsFinderConfirm.PostSetupHandler(type, args);
-    }
 
     private void ContentsFinderConfirmCleanupHandler(AddonEvent type, AddonArgs args)
     {
@@ -49,7 +45,7 @@ public unsafe partial class ContentsFinderHandler
         _contentsFinderConfirm.ApplyCurrent();
     }
 
-    private ContentsFinderNameContent? ResolveContentsFinderConfirmContent() =>
+    private GameUiNameContent? ResolveContentsFinderConfirmContent() =>
         GetContentsFinderConfirmIdentity() is { } identity
             ? ResolveContentName(identity.Reference, identity.DisplayName)
             : null;
@@ -71,7 +67,7 @@ public unsafe partial class ContentsFinderHandler
     }
 
     private static AtkUnitBase* LocateTopLevelContentsFinderConfirmAddon() =>
-        (AtkUnitBase*)Service.GameGui.GetAddonByName("ContentsFinderConfirm").Address;
+        (AtkUnitBase*)Service.GameGui.GetAddonByName(GameUiNameContract.ContentsFinderConfirm.AddonName).Address;
 
     private sealed record ContentsFinderConfirmIdentity(GameTextResolver.ContentReference Reference, string DisplayName);
 }

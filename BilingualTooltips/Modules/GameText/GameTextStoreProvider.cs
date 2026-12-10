@@ -4,15 +4,6 @@ using BilingualTooltips.Modules.Package;
 
 namespace BilingualTooltips.Modules.GameText;
 
-public enum GameTextLoadState
-{
-    NotLoaded,
-    Loading,
-    Ready,
-    PackageMissing,
-    Failed,
-}
-
 public sealed class GameTextStoreProvider : IDisposable
 {
     public const string ItemsConsumer = "items";
@@ -23,10 +14,11 @@ public sealed class GameTextStoreProvider : IDisposable
     private readonly Lock _lock = new();
     private readonly Dictionary<string, int> _requirements = new(StringComparer.Ordinal);
     private Dictionary<BttLanguage, GameTextShard> _shards = [];
+    private HashSet<BttLanguage> _failed = [];
+    private bool _packageMissing;
     private int _languageMask;
     private int _version;
     private int _generation;
-    private GameTextLoadState _state;
     private bool _disposed;
 
     public GameTextStoreProvider(BilingualTooltipsPlugin plugin)
@@ -36,7 +28,6 @@ public sealed class GameTextStoreProvider : IDisposable
 
     public int Generation => Volatile.Read(ref _generation);
 
-    // lookup windows don't count
     public bool IsInUse
     {
         get
@@ -49,7 +40,7 @@ public sealed class GameTextStoreProvider : IDisposable
         }
     }
 
-    public GameTextLoadState GetState(BttLanguage language)
+    public PackageDataState GetState(BttLanguage language)
     {
         lock (_lock)
         {
@@ -57,7 +48,7 @@ public sealed class GameTextStoreProvider : IDisposable
         }
     }
 
-    internal (GameTextLoadState State, GameTextShard? Shard) Snapshot(BttLanguage language)
+    internal (PackageDataState State, GameTextShard? Shard) Snapshot(BttLanguage language)
     {
         lock (_lock)
         {
@@ -87,28 +78,20 @@ public sealed class GameTextStoreProvider : IDisposable
         lock (_lock)
         {
             var rows = new List<LoadedData>();
-            foreach (var language in BttLanguageExtensions.PackageLanguages)
+            foreach (var language in BttLanguageExtensions.AllLanguages)
             {
                 var bit = LanguageBit(language);
                 var usedBy = _requirements.Where(pair => (pair.Value & bit) != 0).Select(pair => pair.Key).ToArray();
                 if (usedBy.Length == 0) continue;
 
-                var state = StateLocked(language) switch
-                {
-                    GameTextLoadState.Ready => "Loaded",
-                    GameTextLoadState.Loading => "Loading data",
-                    GameTextLoadState.PackageMissing => "No resource package installed",
-                    GameTextLoadState.Failed => "Failed to load game text",
-                    _ => "Not loaded",
-                };
-                rows.Add(new LoadedData("Game text", language, state, usedBy));
+                rows.Add(new LoadedData("Game text", language, StateLocked(language), usedBy));
+
             }
 
             return rows;
         }
     }
 
-    // client languages never come from the package
     public void SetRequirement(string consumer, IEnumerable<BttLanguage> languages)
     {
         var mask = languages
@@ -154,7 +137,8 @@ public sealed class GameTextStoreProvider : IDisposable
             _version++;
             _requirements.Clear();
             _shards = [];
-            _state = GameTextLoadState.NotLoaded;
+            _failed = [];
+            _packageMissing = false;
             Interlocked.Increment(ref _generation);
         }
     }
@@ -167,45 +151,34 @@ public sealed class GameTextStoreProvider : IDisposable
         }
     }
 
-    private GameTextLoadState StateLocked(BttLanguage language)
+    private PackageDataState StateLocked(BttLanguage language)
     {
-        if (_shards.ContainsKey(language)) return GameTextLoadState.Ready;
-        return (_languageMask & LanguageBit(language)) != 0 ? _state : GameTextLoadState.NotLoaded;
+        if (_shards.ContainsKey(language)) return PackageDataState.Ready;
+        if ((_languageMask & LanguageBit(language)) == 0) return PackageDataState.NotLoaded;
+        if (_packageMissing) return PackageDataState.PackageMissing;
+        return _failed.Contains(language) ? PackageDataState.Failed : PackageDataState.Loading;
     }
 
     private void PrepareLocked()
     {
         var version = ++_version;
         Interlocked.Increment(ref _generation);
-        var languages = BttLanguageExtensions.PackageLanguages.Where(language => (_languageMask & LanguageBit(language)) != 0).ToArray();
+        var languages = BttLanguageExtensions.AllLanguages.Where(language => (_languageMask & LanguageBit(language)) != 0).ToArray();
         _shards = _shards.Where(pair => languages.Contains(pair.Key)).ToDictionary();
-        if (languages.Length == 0)
-        {
-            _state = GameTextLoadState.NotLoaded;
-            return;
-        }
-
-        if (languages.All(_shards.ContainsKey))
-        {
-            _state = GameTextLoadState.Ready;
-            return;
-        }
+        _failed = [];
+        _packageMissing = false;
+        if (languages.All(_shards.ContainsKey)) return;
 
         var existing = new Dictionary<BttLanguage, GameTextShard>(_shards);
-        _state = GameTextLoadState.Loading;
         _ = Task.Run(() => Prepare(version, languages, existing));
     }
 
     private void Prepare(int version, BttLanguage[] languages, Dictionary<BttLanguage, GameTextShard> shards)
     {
-        try
+        var failed = new HashSet<BttLanguage>();
+        var packageMissing = !File.Exists(PackagePaths.InstalledInfo);
+        if (!packageMissing)
         {
-            if (!File.Exists(PackagePaths.InstalledInfo))
-            {
-                Complete(version, [], GameTextLoadState.PackageMissing);
-                return;
-            }
-
             foreach (var language in languages)
             {
                 lock (_lock)
@@ -214,29 +187,28 @@ public sealed class GameTextStoreProvider : IDisposable
                 }
 
                 if (shards.ContainsKey(language)) continue;
-                var data = PackageFiles.Read(PackagePaths.TextsFile(language));
-                shards.Add(language, data == null ? GameTextShard.Empty : GameTextShard.Load(data));
+                try
+                {
+                    var data = PackageFiles.Read(PackagePaths.TextsFile(language));
+                    shards.Add(language, data == null ? GameTextShard.Empty : GameTextShard.Load(data));
+                }
+                catch (Exception ex)
+                {
+                    failed.Add(language);
+                    Service.Log.Warning(ex, $"[GameText] Failed to load {language.ToPackageCode()} game text");
+                }
             }
-
-            Complete(version, shards, GameTextLoadState.Ready);
         }
-        catch (Exception ex)
-        {
-            Complete(version, [], GameTextLoadState.Failed);
-            Service.Log.Warning(ex, "[GameText] Failed to load game text");
-        }
-    }
 
-    private void Complete(int version, Dictionary<BttLanguage, GameTextShard> shards, GameTextLoadState state)
-    {
         lock (_lock)
         {
             if (_disposed || version != _version) return;
-            _shards = shards;
-            _state = state;
+            _shards = packageMissing ? [] : shards;
+            _failed = failed;
+            _packageMissing = packageMissing;
             Interlocked.Increment(ref _generation);
         }
     }
 
-    private static int LanguageBit(BttLanguage language) => BttLanguageExtensions.PackageLanguages.Contains(language) ? 1 << (int)language : 0;
+    private static int LanguageBit(BttLanguage language) => BttLanguageExtensions.AllLanguages.Contains(language) ? 1 << (int)language : 0;
 }

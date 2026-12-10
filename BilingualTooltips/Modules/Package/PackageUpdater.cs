@@ -19,7 +19,7 @@ public sealed class PackageUpdater
         response.EnsureSuccessStatusCode();
         await using var source = await response.Content.ReadAsStreamAsync(cancellationToken);
         using var output = new MemoryStream();
-        PackageLimits.Copy(source, output, PackageLimits.MaxInfoBytes, "Package info", cancellationToken);
+        await PackageLimits.CopyAsync(source, output, PackageLimits.MaxInfoBytes, "Package info", cancellationToken);
         return PackageInfo.Parse(Encoding.UTF8.GetString(output.ToArray()));
     }
 
@@ -61,7 +61,7 @@ public sealed class PackageUpdater
 
         await using var source = await response.Content.ReadAsStreamAsync(cancellationToken);
         await using var target = File.Create(PackagePaths.Download);
-        PackageLimits.Copy(
+        await PackageLimits.CopyAsync(
             source,
             target,
             PackageLimits.MaxDownloadBytes,
@@ -70,7 +70,6 @@ public sealed class PackageUpdater
             bytes => Progress.BytesDownloaded = bytes);
     }
 
-    // keep every file even unknown ones, a newer plugin may use them
     private static void Extract(string archivePath, string directory, CancellationToken cancellationToken)
     {
         if (Directory.Exists(directory)) Directory.Delete(directory, true);
@@ -115,14 +114,21 @@ public sealed class PackageUpdater
         try
         {
             Directory.Move(PackagePaths.Staging, PackagePaths.Active);
-            if (Directory.Exists(PackagePaths.Previous)) Directory.Delete(PackagePaths.Previous, true);
         }
         catch
         {
-            if (movedActive && Directory.Exists(PackagePaths.Previous) && !Directory.Exists(PackagePaths.Active))
-                Directory.Move(PackagePaths.Previous, PackagePaths.Active);
-
+            if (movedActive) Directory.Move(PackagePaths.Previous, PackagePaths.Active);
             throw;
+        }
+
+        // the new package is already in place, a leftover old one goes next time
+        try
+        {
+            if (movedActive) Directory.Delete(PackagePaths.Previous, true);
+        }
+        catch (Exception ex)
+        {
+            Service.Log.Warning(ex, "[PackageUpdater] Failed to delete the previous package");
         }
     }
 

@@ -17,18 +17,19 @@ public partial class ConfigWindow
     private static readonly Vector4 UpdateButtonHoveredColour = Ui.HslaToDecimal(45, 0.65, 0.50, 0.55);
     private static readonly Vector4 UpdateButtonActiveColour = Ui.HslaToDecimal(45, 0.65, 0.55, 0.70);
 
-    private void DrawResourcesTab(float padding)
+    private float _packagePanelHeight;
+
+    private void DrawResourcesTab()
     {
         var suffix = $"###{Name}[Resources]";
         var handler = _plugin.PackageHandler;
         var installed = handler.Installed;
         var remote = handler.Remote;
 
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.4f * padding * ImGui.GetTextLineHeight()));
         ImGui.TextColored(Ui.ColourCyan, "Resource package");
         ImGuiComponents.HelpMarker(
             "Used by NPC dialogue, and by tooltips, names, lookup and other plugins for languages your client doesn't have.");
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.2f * ImGui.GetTextLineHeight()));
+        Gap(0.2f);
         DrawPackagePanel(suffix, handler, installed, remote);
         DrawLoadedData();
         DrawPackageAdvanced(suffix, handler, remote);
@@ -36,47 +37,17 @@ public partial class ConfigWindow
 
     // panel
     // --------------------------------
-    private static void DrawPackagePanel(string suffix, PackageHandler handler, PackageInfo? installed, PackageInfo? remote)
+    private void DrawPackagePanel(string suffix, PackageHandler handler, PackageInfo? installed, PackageInfo? remote)
     {
-        const float paddingX = 6f;
-        const float paddingY = 6f;
-        const float bottomSpacer = 6f;
-        const float rounding = 5f;
-        var style = ImGui.GetStyle();
-        var summaryHeight = ImGui.GetTextLineHeightWithSpacing() * 5;
-        var statusHeight = ImGui.GetTextLineHeight()
-            + (ImGui.GetFrameHeight() * 2)
-            + (style.ItemSpacing.Y * 3)
-            + bottomSpacer;
-        var separatorHeight = style.ItemSpacing.Y * 2;
-        var panelHeight = (paddingY * 2) + summaryHeight + separatorHeight + statusHeight;
-
-        using var styles = ImRaii.PushStyle(ImGuiStyleVar.ChildRounding, rounding)
-            .Push(ImGuiStyleVar.WindowPadding, new Vector2(paddingX, paddingY));
-        using var colours = ImRaii.PushColor(ImGuiCol.ChildBg, new Vector4(0f, 0f, 0f, 0f))
-            .Push(ImGuiCol.Border, new Vector4(1f, 1f, 1f, 0.18f));
-        using var panel = ImRaii.Child(
-            $"##{suffix}PackagePanel",
-            new Vector2(-1, panelHeight),
-            true,
-            ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
+        var height = _packagePanelHeight > 0 ? _packagePanelHeight : ImGui.GetTextLineHeightWithSpacing() * 10;
+        using var panel = BeginBorderedPanel("##PackagePanel", height);
         if (!panel) return;
 
+        var contentStartY = ImGui.GetCursorPosY();
         DrawPackageSummaryTable(installed, remote);
-        DrawSubtleSeparator();
+        UiParts.SubtleSeparator();
         DrawPackageStatus(suffix, handler, installed, remote);
-    }
-
-    private static void DrawSubtleSeparator()
-    {
-        var start = ImGui.GetCursorScreenPos();
-        var width = ImGui.GetContentRegionAvail().X;
-        var y = start.Y + ImGui.GetStyle().ItemSpacing.Y;
-        ImGui.GetWindowDrawList().AddLine(
-            new Vector2(start.X, y),
-            new Vector2(start.X + width, y),
-            ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.12f)));
-        ImGui.Dummy(new Vector2(width, ImGui.GetStyle().ItemSpacing.Y * 2));
+        _packagePanelHeight = MeasurePanelHeight(contentStartY);
     }
 
     private static void DrawPackageStatus(string suffix, PackageHandler handler, PackageInfo? installed, PackageInfo? remote)
@@ -98,8 +69,11 @@ public partial class ConfigWindow
         var contentStartX = ImGui.GetCursorPosX();
         ImGui.SetCursorPosX(contentStartX + textInset);
         ImGui.TextColored(statusColour, statusTitle);
-        ImGui.SameLine(contentStartX + 140);
-        ImGui.TextWrapped(statusDetail);
+        if (statusDetail.Length > 0)
+        {
+            ImGui.SameLine(contentStartX + 140);
+            ImGui.TextWrapped(statusDetail);
+        }
 
         DrawPackageProgress(progressFraction, progressText, textInset);
 
@@ -116,9 +90,6 @@ public partial class ConfigWindow
 
         ImGui.SameLine();
         DrawFixedActionButton($"Cancel{suffix}Cancel", new Vector2(90, 0), busy, handler.Cancel);
-
-        const float bottomSpacer = 6f;
-        ImGui.Dummy(new Vector2(1f, bottomSpacer));
     }
 
     private static void DrawPackageProgress(float fraction, string text, float textInset)
@@ -147,9 +118,10 @@ public partial class ConfigWindow
         PackageInfo? installed,
         PackageInfo? remote)
     {
+        // the progress bar shows the step
         var operation = handler.Operation;
         if (!string.IsNullOrEmpty(operation))
-            return (operation, DisplayOrDash(handler.Progress.Status), Ui.ColourCyan);
+            return (operation, "", Ui.ColourCyan);
 
         var failure = handler.Failure;
         if (!string.IsNullOrEmpty(failure))
@@ -168,20 +140,17 @@ public partial class ConfigWindow
 
     private static void DrawFixedActionButton(string label, Vector2 size, bool enabled, Action action)
     {
-        if (!enabled) ImGui.BeginDisabled();
+        using var disabled = ImRaii.Disabled(!enabled);
         if (ImGui.Button(label, size)) action();
-        if (!enabled) ImGui.EndDisabled();
     }
 
     private static void DrawPackageSummaryTable(PackageInfo? installed, PackageInfo? remote)
     {
-        if (!ImGui.BeginTable(
-                "##BTTPackageSummary",
-                2,
-                ImGuiTableFlags.SizingStretchSame | ImGuiTableFlags.BordersInnerV | ImGuiTableFlags.PadOuterX))
-        {
-            return;
-        }
+        using var table = ImRaii.Table(
+            "##BTTPackageSummary",
+            2,
+            ImGuiTableFlags.SizingStretchSame | ImGuiTableFlags.BordersInnerV | ImGuiTableFlags.PadOuterX);
+        if (!table) return;
 
         ImGui.TableSetupColumn("Installed");
         ImGui.TableSetupColumn("Available");
@@ -193,7 +162,6 @@ public partial class ConfigWindow
         ImGui.TableNextColumn();
         if (remote == null) ImGui.TextColored(Ui.ColourWhiteDim, "Not checked");
         else DrawPackageSummary(remote);
-        ImGui.EndTable();
     }
 
     private static void DrawPackageSummary(PackageInfo info)
@@ -214,7 +182,7 @@ public partial class ConfigWindow
     // --------------------------------
     private void DrawLoadedData()
     {
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.5f * ImGui.GetTextLineHeight()));
+        Gap(0.5f);
         ImGui.TextColored(Ui.ColourCyan, "Loaded data");
         ImGuiComponents.HelpMarker(
             "Package data in memory right now and what uses it. Languages your client has are read from the client and aren't listed.");
@@ -245,11 +213,20 @@ public partial class ConfigWindow
             ImGui.TableNextColumn();
             ImGui.TextUnformatted(row.Language?.DisplayName() ?? "-");
             ImGui.TableNextColumn();
-            ImGui.TextUnformatted(row.State);
+            ImGui.TextUnformatted(StateText(row.State));
             ImGui.TableNextColumn();
             ImGui.TextWrapped(string.Join(", ", row.UsedBy.Select(ConsumerName)));
         }
     }
+
+    private static string StateText(PackageDataState state) => state switch
+    {
+        PackageDataState.Ready => "Loaded",
+        PackageDataState.Loading => "Loading",
+        PackageDataState.PackageMissing => "No resource package installed",
+        PackageDataState.Failed => "Failed to load",
+        _ => "Not loaded",
+    };
 
     private List<LoadedData> CollectLoadedData() =>
         [.. _plugin.DialogueStoreProvider.Loaded(), .. _plugin.GameTextStoreProvider.Loaded()];
@@ -270,7 +247,7 @@ public partial class ConfigWindow
     // --------------------------------
     private void DrawPackageAdvanced(string suffix, PackageHandler handler, PackageInfo? remote)
     {
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.5f * ImGui.GetTextLineHeight()));
+        Gap(0.5f);
         if (!ImGui.CollapsingHeader($"Advanced{suffix}Advanced")) return;
 
         ImGui.TextColored(Ui.ColourCyan, "Package source");
@@ -285,30 +262,31 @@ public partial class ConfigWindow
                     "Use default package source",
                     -1).ValueChanged)
             {
-                _plugin.Config.Save();
+                MioConfig.Save();
             }
         }
 
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.7f * ImGui.GetTextLineHeight()));
+        Gap(0.7f);
         ImGui.TextColored(Ui.ColourCyan, "Diagnostics");
-        if (ImGui.BeginTable(
-                "##BTTPackageDiagnostics",
-                2,
-                ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.PadOuterX,
-                new Vector2(-1, 0)))
+        using (var table = ImRaii.Table(
+                   "##BTTPackageDiagnostics",
+                   2,
+                   ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.PadOuterX,
+                   new Vector2(-1, 0)))
         {
-            ImGui.TableSetupColumn("Field", ImGuiTableColumnFlags.WidthFixed, 165);
-            ImGui.TableSetupColumn("Value", ImGuiTableColumnFlags.WidthStretch);
-
-            DrawDiagnosticLine("Operation", handler.Operation);
-            DrawDiagnosticLine("Package folder", PackagePaths.Active);
-            if (remote != null)
+            if (table)
             {
-                DrawDiagnosticLine("Remote package", remote.Path);
-                DrawDiagnosticLine("Remote package hash", remote.Sha256);
-            }
+                ImGui.TableSetupColumn("Field", ImGuiTableColumnFlags.WidthFixed, 165);
+                ImGui.TableSetupColumn("Value", ImGuiTableColumnFlags.WidthStretch);
 
-            ImGui.EndTable();
+                DrawDiagnosticLine("Operation", handler.Operation);
+                DrawDiagnosticLine("Package folder", CompactPath(PackagePaths.Active));
+                if (remote != null)
+                {
+                    DrawDiagnosticLine("Remote package", remote.Path);
+                    DrawDiagnosticLine("Remote package hash", remote.Sha256);
+                }
+            }
         }
 
         DrawFixedActionButton(
@@ -318,20 +296,14 @@ public partial class ConfigWindow
             () => ImGui.SetClipboardText(BuildPackageDiagnostics(handler)));
     }
 
-    private static void DrawDiagnosticLine(string label, string? value)
+    private static void DrawDiagnosticLine(string label, string value)
     {
         if (string.IsNullOrWhiteSpace(value)) return;
         ImGui.TableNextRow();
         ImGui.TableNextColumn();
         ImGui.TextColored(Ui.ColourWhiteDim, label);
         ImGui.TableNextColumn();
-        var compactValue = CompactDiagnosticValue(value);
-        const string sample = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<>/_-.";
-        var averageCharWidth = ImGui.CalcTextSize(sample).X / sample.Length;
-        var maxChars = Math.Max(96, (int)(ImGui.GetContentRegionAvail().X / Math.Max(1, averageCharWidth)));
-        var display = label.Contains("hash", StringComparison.OrdinalIgnoreCase)
-            ? compactValue
-            : ShortenMiddle(compactValue, maxChars);
+        var display = ShortenMiddle(value, ImGui.GetContentRegionAvail().X);
         ImGui.TextUnformatted(display);
         if (!string.Equals(display, value, StringComparison.Ordinal) && ImGui.IsItemHovered())
         {
@@ -345,7 +317,7 @@ public partial class ConfigWindow
         builder.AppendLine("BilingualTooltips resource package diagnostics");
         builder.AppendLine($"Operation: {DisplayOrDash(handler.Operation)}");
         builder.AppendLine($"Failure: {DisplayOrDash(handler.Failure)}");
-        builder.AppendLine($"Package folder: {PackagePaths.Active}");
+        builder.AppendLine($"Package folder: {CompactPath(PackagePaths.Active)}");
         builder.AppendLine($"Version manifest URL override: {DisplayOrDash(_plugin.Config.PackageManifestUrl)}");
         AppendPackage(builder, "Installed package", handler.Installed);
         AppendPackage(builder, "Available package", handler.Remote);
@@ -354,7 +326,7 @@ public partial class ConfigWindow
         builder.AppendLine("Loaded data");
         foreach (var row in CollectLoadedData())
         {
-            builder.AppendLine($"{row.Data}, {row.Language?.ToPackageCode() ?? "-"}: {row.State} ({string.Join(", ", row.UsedBy)})");
+            builder.AppendLine($"{row.Data}, {row.Language?.ToPackageCode() ?? "-"}: {StateText(row.State)} ({string.Join(", ", row.UsedBy)})");
         }
 
         return builder.ToString();
@@ -373,52 +345,25 @@ public partial class ConfigWindow
         builder.AppendLine($"Package hash: {info.Sha256}");
     }
 
-    private static string CompactDiagnosticValue(string value) =>
-        TryCompactPath(value, GetPluginConfigsDirectory(), "<pluginConfigs>")
-        ?? value;
-
-    private static string GetPluginConfigsDirectory() =>
-        Directory.GetParent(Service.PluginInterface.GetPluginConfigDirectory())?.FullName
-        ?? Service.PluginInterface.GetPluginConfigDirectory();
-
-    private static string? TryCompactPath(string value, string root, string alias)
+    private static string CompactPath(string path)
     {
-        try
-        {
-            var fullRoot = Path.GetFullPath(root);
-            var fullValue = Path.GetFullPath(value);
-            if (string.Equals(
-                    fullRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-                    fullValue.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-                    StringComparison.OrdinalIgnoreCase))
-            {
-                return alias;
-            }
-
-            var rootWithSeparator = fullRoot.EndsWith(Path.DirectorySeparatorChar)
-                ? fullRoot
-                : fullRoot + Path.DirectorySeparatorChar;
-
-            return fullValue.StartsWith(rootWithSeparator, StringComparison.OrdinalIgnoreCase)
-                ? $"{alias}/{Path.GetRelativePath(fullRoot, fullValue).Replace('\\', '/')}"
-                : null;
-        }
-        catch
-        {
-            return null;
-        }
+        var root = Path.GetDirectoryName(Service.PluginInterface.GetPluginConfigDirectory())!;
+        return path.StartsWith(root, StringComparison.OrdinalIgnoreCase)
+            ? $"<pluginConfigs>{path[root.Length..].Replace('\\', '/')}"
+            : path;
     }
 
-    private static string ShortenMiddle(string value, int maxChars)
+    private static string ShortenMiddle(string value, float width)
     {
-        if (value.Length <= maxChars) return value;
-        if (maxChars < 12) return value[..maxChars];
+        if (ImGui.CalcTextSize(value).X <= width) return value;
 
+        var averageCharWidth = ImGui.CalcTextSize(value).X / value.Length;
+        var maxChars = Math.Max(12, (int)(width / averageCharWidth));
+        if (maxChars >= value.Length) return value;
         var prefixLength = (maxChars - 3) / 2;
         var suffixLength = maxChars - prefixLength - 3;
         return $"{value[..prefixLength]}...{value[^suffixLength..]}";
     }
-
     private static string DisplayOrDash(string? value) => string.IsNullOrWhiteSpace(value) ? "-" : value;
 
     private static string FormatBytes(long value)

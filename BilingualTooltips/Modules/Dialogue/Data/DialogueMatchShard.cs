@@ -15,7 +15,6 @@ internal sealed class DialogueMatchShard
         _patterns = patterns;
     }
 
-    // a language the package doesn't have
     public static DialogueMatchShard Empty { get; } = new([], []);
 
     public static DialogueMatchShard Load(byte[] data, int entryCount)
@@ -50,7 +49,7 @@ internal sealed class DialogueMatchShard
     public bool TryExact(string text, out int[] candidates) =>
         _exactIndex.TryGetValue(text, out candidates!);
 
-    // stored most specific first
+    // sorted by literal length, longest first, Match stops at the first shorter one
     public IEnumerable<DialoguePattern> MatchingPatterns(string text, DialoguePlayerName playerName)
     {
         foreach (var pattern in _patterns)
@@ -71,7 +70,6 @@ internal sealed class DialogueMatchShard
         return pairs;
     }
 
-    // each row takes the next candidates in order
     private static Dictionary<string, int[]> ReadExactIndex(
         (int TextString, int Count)[] rows,
         int[] candidates,
@@ -95,7 +93,6 @@ internal sealed class DialogueMatchShard
         return exactIndex;
     }
 
-    // each pattern takes the next segments in order
     private static DialoguePattern[] ReadPatterns(
         (int EntryId, int Count)[] rows,
         uint[] segments,

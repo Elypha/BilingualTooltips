@@ -15,7 +15,6 @@ public sealed class DialogueHandler : IDisposable
     private readonly BilingualTooltipsPlugin _plugin;
 
     private volatile DialogueTranslationState _state = new();
-    private volatile bool _disposed;
 
     private string _lastSpeakerName = "";
     private string _lastText = "";
@@ -44,14 +43,6 @@ public sealed class DialogueHandler : IDisposable
         });
     }
 
-    private void PublishLoadingState()
-    {
-        PublishState(new DialogueTranslationState
-        {
-            Status = DialogueTranslationStatus.Loading,
-        });
-    }
-
     private void PublishIdleState()
     {
         PublishState(new DialogueTranslationState
@@ -71,47 +62,33 @@ public sealed class DialogueHandler : IDisposable
 
         if (_plugin.Config.TalkDialogueEnabled)
         {
-            LoadStore();
+            StartTalk();
         }
     }
 
     public void OnFrameUpdate()
     {
-        if (_disposed) return;
         if (!_plugin.Config.TalkDialogueEnabled) return;
 
         var generation = _plugin.DialogueStoreProvider.Generation;
         if (generation == _observedStoreGeneration) return;
         _observedStoreGeneration = generation;
-
-        if (!TryCreateCurrentTalkTranslationRequest(out var sequence, out var speakerName, out var text))
-            return;
-
-        PublishSearchingState(speakerName, text);
-        var player = CurrentPlayer();
-        _ = Task.Run(() => UpdateTranslation(sequence, speakerName, text, player));
+        TranslateCurrentLine();
     }
 
-    public void StopHook()
+    public void Dispose()
     {
         Service.AddonLifecycle.UnregisterListener(AddonEvent.PreUpdate, TalkAddonName, TalkVisibilityHandler);
         Service.AddonLifecycle.UnregisterListener(AddonEvent.PreDraw, TalkAddonName, TalkDrawHandler);
         Service.AddonLifecycle.UnregisterListener(AddonEvent.PreHide, TalkAddonName, TalkCloseHandler);
         Service.AddonLifecycle.UnregisterListener(AddonEvent.PreFinalize, TalkAddonName, TalkCloseHandler);
-        _talkAddonVisible = false;
-    }
-
-    public void Dispose()
-    {
-        _disposed = true;
-        StopHook();
     }
 
     public void OnTalkDialogueEnabledChanged(bool enabled)
     {
         if (enabled)
         {
-            LoadStore();
+            StartTalk();
             return;
         }
 
@@ -120,18 +97,12 @@ public sealed class DialogueHandler : IDisposable
         ClearTalkRequirement();
     }
 
-    public void LoadStore()
+    private void StartTalk()
     {
         _observedStoreGeneration = _plugin.DialogueStoreProvider.Generation;
         SetTalkRequirement();
-        if (TryCreateCurrentTalkTranslationRequest(out var sequence, out var speakerName, out var text))
-        {
-            PublishSearchingState(speakerName, text);
-            UpdateTranslation(sequence, speakerName, text, CurrentPlayer());
-            return;
-        }
-
-        PublishLoadingState();
+        PublishIdleState();
+        TranslateCurrentLine();
     }
 
     public void OnTalkDialogueLanguagesChanged()
@@ -139,9 +110,45 @@ public sealed class DialogueHandler : IDisposable
         if (!_plugin.Config.TalkDialogueEnabled) return;
 
         SetTalkRequirement();
+        TranslateCurrentLine();
+    }
+
+    private void TranslateCurrentLine()
+    {
         if (!TryCreateCurrentTalkTranslationRequest(out var sequence, out var speakerName, out var text)) return;
+
         PublishSearchingState(speakerName, text);
-        UpdateTranslation(sequence, speakerName, text, CurrentPlayer());
+        StartTranslation(sequence, speakerName, text);
+    }
+
+    // everything from the framework thread goes in the request, matching runs on a worker
+    private void StartTranslation(long sequence, string speakerName, string text)
+    {
+        var request = new TalkRequest(
+            sequence,
+            speakerName,
+            text,
+            CurrentPlayer(),
+            _plugin.Config.TalkDialogueInputLanguage.ResolveInput(),
+            _plugin.Config.TalkDialogueTargetLanguage);
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                UpdateTranslation(request);
+            }
+            catch (Exception ex)
+            {
+                Service.Log.Warning(ex, "[Dialogue] Failed to translate a line");
+                if (request.Sequence == Interlocked.Read(ref _requestSequence))
+                    PublishState(new DialogueTranslationState
+                    {
+                        Status = DialogueTranslationStatus.NotFound,
+                        SpeakerName = request.SpeakerName,
+                        SourceText = request.Text,
+                    });
+            }
+        });
     }
 
     // Talk addon callbacks
@@ -224,18 +231,15 @@ public sealed class DialogueHandler : IDisposable
             _plugin.DialogueTranslationWindow.IsOpen = true;
         }
 
-        var player = CurrentPlayer();
-        _ = Task.Run(() => UpdateTranslation(sequence, speakerName, text, player));
+        StartTranslation(sequence, speakerName, text);
     }
 
     // translation pipeline
     // --------------------------------
-    private void UpdateTranslation(long sequence, string speakerName, string text, PlayerContext player)
+    private void UpdateTranslation(TalkRequest request)
     {
-        var requirement = DialogueShardRequirement.ForTalk(
-            _plugin.Config.TalkDialogueInputLanguage,
-            _plugin.Config.TalkDialogueTargetLanguage);
-        if (!_plugin.DialogueStoreProvider.TryGetStore(requirement, out var dialogueStore))
+        var (sequence, speakerName, text, player, inputLanguage, targetLanguage) = request;
+        if (!_plugin.DialogueStoreProvider.TryGetStore(DialogueShardRequirement.ForTalk(inputLanguage, targetLanguage), out var dialogueStore))
         {
             if (sequence != Interlocked.Read(ref _requestSequence)) return;
 
@@ -247,19 +251,11 @@ public sealed class DialogueHandler : IDisposable
                 SpeakerName = speakerName,
                 SourceText = text,
             });
-
-            if (_plugin.Config.TalkDialogueEnabled)
-            {
-                SetTalkRequirement();
-            }
-
             return;
         }
 
         if (sequence != Interlocked.Read(ref _requestSequence)) return;
 
-        var inputLanguage = _plugin.Config.TalkDialogueInputLanguage.ResolveInput();
-        var targetLanguage = _plugin.Config.TalkDialogueTargetLanguage;
         var match = dialogueStore.Match(text, inputLanguage, targetLanguage, player.Name);
 
         if (sequence != Interlocked.Read(ref _requestSequence)) return;
@@ -318,25 +314,22 @@ public sealed class DialogueHandler : IDisposable
         var state = State;
         if (state.Status != DialogueTranslationStatus.Ok) return;
 
-        PublishState(new DialogueTranslationState
-        {
-            Status = state.Status,
-            SpeakerName = state.SpeakerName,
-            SourceText = state.SourceText,
-            TargetTemplate = state.TargetTemplate,
-            TargetText = state.TargetTemplate.Render(CurrentPlayer().Profile),
-            MatchKind = state.MatchKind,
-            IsCertain = state.IsCertain,
-            Key = state.Key,
-        });
+        PublishState(state with { TargetText = state.TargetTemplate.Render(CurrentPlayer().Profile) });
     }
 
-    // read on the framework thread, matching runs in the background
     private PlayerContext CurrentPlayer() => new(
         DialogueRenderProfile.Current(_plugin.Config),
         new DialoguePlayerName(Service.PlayerState.IsLoaded ? Service.PlayerState.CharacterName : ""));
 
     private readonly record struct PlayerContext(DialogueRenderProfile Profile, DialoguePlayerName Name);
+
+    private readonly record struct TalkRequest(
+        long Sequence,
+        string SpeakerName,
+        string Text,
+        PlayerContext Player,
+        BttLanguage InputLanguage,
+        BttLanguage TargetLanguage);
 
     private void SetTalkRequirement()
     {

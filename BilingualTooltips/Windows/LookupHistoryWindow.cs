@@ -1,4 +1,3 @@
-using BilingualTooltips.Assets;
 using System.Globalization;
 using BilingualTooltips.Modules.Lookup;
 using Miosuke.UiHelper;
@@ -9,13 +8,14 @@ public sealed class LookupHistoryWindow : Window, IDisposable
 {
     private readonly BilingualTooltipsPlugin _plugin;
 
+    private IDisposable? _theme;
     private BttLookupKey? _selectedKey;
     private BttLookupKey? _resolvedKey;
     private BttLookupResolvedItem? _resolvedItem;
     private int _resolvedGeneration = -1;
     private bool _copyMode;
 
-    public LookupHistoryWindow(BilingualTooltipsPlugin plugin) : base("Lookup History")
+    public LookupHistoryWindow(BilingualTooltipsPlugin plugin) : base("Lookup history###Lookup History")
     {
         _plugin = plugin;
         Size = new Vector2(860, 600);
@@ -27,26 +27,9 @@ public sealed class LookupHistoryWindow : Window, IDisposable
         ClearDataRequirement();
     }
 
-    public void OnHotkeyTriggered()
-    {
-        if (!_plugin.Config.LookupHistoryHotkeyEnabled) return;
-
-        IsOpen = !IsOpen;
-        if (IsOpen)
-        {
-            UpdateDataRequirement();
-            RefreshSelected();
-        }
-        else
-        {
-            ClearDataRequirement();
-        }
-    }
-
     public override void OnOpen()
     {
-        EnsureSelectedEntry();
-        UpdateDataRequirement();
+        SelectExistingEntry(_plugin.LookupHistory.Entries);
         RefreshSelected();
     }
 
@@ -55,11 +38,21 @@ public sealed class LookupHistoryWindow : Window, IDisposable
         ClearDataRequirement();
     }
 
+    public override void PreDraw() => _theme = _plugin.PushTheme();
+
+    public override void PostDraw()
+    {
+        _theme?.Dispose();
+        _theme = null;
+    }
+
     public override void Draw()
     {
-        EnsureSelectedEntry();
-        UpdateDataRequirement();
-        DrawToolbar();
+        var entries = _plugin.LookupHistory.Entries;
+        SelectExistingEntry(entries);
+        if (_resolvedKey != _selectedKey || (_selectedKey != null && _resolvedGeneration != _plugin.LookupResolver.Generation(_selectedKey.Kind)))
+            RefreshSelected();
+        DrawToolbar(entries);
         ImGui.Separator();
 
         var availableHeight = ImGui.GetContentRegionAvail().Y;
@@ -75,16 +68,15 @@ public sealed class LookupHistoryWindow : Window, IDisposable
 
         ImGui.TableNextRow();
         ImGui.TableNextColumn();
-        DrawHistoryList();
+        DrawHistoryList(entries);
         ImGui.TableNextColumn();
-        DrawSelectedDetails();
+        DrawSelectedDetails(entries);
     }
 
-    private void DrawToolbar()
+    private void DrawToolbar(IReadOnlyList<BttLookupHistoryEntry> entries)
     {
         if (ImGui.Button("Refresh"))
         {
-            UpdateDataRequirement();
             RefreshSelected();
         }
 
@@ -96,43 +88,43 @@ public sealed class LookupHistoryWindow : Window, IDisposable
         {
             _plugin.LookupHistory.Clear();
             _selectedKey = null;
-            _resolvedKey = null;
-            _resolvedItem = null;
-            _resolvedGeneration = -1;
-            ClearDataRequirement();
+            RefreshSelected();
         }
 
         ImGui.SameLine();
-        ImGui.TextDisabled($"{_plugin.LookupHistory.Entries.Count}/{_plugin.Config.LookupHistoryLimit}");
+        ImGui.TextDisabled($"{entries.Count}/{_plugin.Config.LookupHistoryLimit}");
     }
 
-    private void DrawHistoryList()
+    private void DrawHistoryList(IReadOnlyList<BttLookupHistoryEntry> entries)
     {
-        var entries = _plugin.LookupHistory.Entries;
         if (entries.Count == 0)
         {
             ImGui.TextWrapped("No lookup history yet.");
             return;
         }
 
-        EnsureSelectedEntry();
-
         using var child = ImRaii.Child("##LookupHistoryEntries", new Vector2(-1, -1), false);
         if (!child) return;
 
-        foreach (var entry in entries)
+        var clipper = ImGui.ImGuiListClipper();
+        clipper.Begin(entries.Count);
+        while (clipper.Step())
         {
-            DrawHistoryEntry(entry);
+            for (var i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
+            {
+                DrawHistoryEntry(entries[i]);
+            }
         }
+
+        clipper.Destroy();
     }
 
     private void DrawHistoryEntry(BttLookupHistoryEntry entry)
     {
-        using var font = Data.TranslatedUiFont.Push();
+        using var font = _plugin.TranslationFonts.Ui.Push();
         var selected = entry.Key == _selectedKey;
         var displayName = entry.DisplayName;
         var displayId = BttLookupDisplay.DisplayId(entry.Key);
-        var countText = $" ({entry.Count})";
         var start = ImGui.GetCursorScreenPos();
         var width = ImGui.GetContentRegionAvail().X;
         var lineHeight = ImGui.GetTextLineHeight();
@@ -140,10 +132,9 @@ public sealed class LookupHistoryWindow : Window, IDisposable
         var padding = new Vector2(4f, 2f);
         var rowHeight = (lineHeight * 2f) + style.ItemSpacing.Y + (padding.Y * 2f);
 
-        ImGui.InvisibleButton($"##LookupHistoryEntry:{entry.Key}", new Vector2(width, rowHeight));
-        var clicked = ImGui.IsItemClicked();
+        ImGui.InvisibleButton($"##LookupHistoryEntry:{displayId}", new Vector2(width, rowHeight));
         var hovered = ImGui.IsItemHovered();
-        if (clicked)
+        if (ImGui.IsItemClicked())
         {
             _selectedKey = entry.Key;
             RefreshSelected();
@@ -158,13 +149,12 @@ public sealed class LookupHistoryWindow : Window, IDisposable
         }
 
         var textPosition = start + padding;
-        var textColour = ImGui.GetColorU32(ImGuiCol.Text);
         var disabledColour = ImGui.GetColorU32(ImGuiCol.TextDisabled);
-        drawList.AddText(textPosition, textColour, displayName);
+        drawList.AddText(textPosition, ImGui.GetColorU32(ImGuiCol.Text), displayName);
         drawList.AddText(
             textPosition + new Vector2(ImGui.CalcTextSize(displayName).X + 4f, 0f),
             disabledColour,
-            countText);
+            $" ({entry.Count})");
         drawList.AddText(
             textPosition + new Vector2(0f, lineHeight + style.ItemSpacing.Y),
             disabledColour,
@@ -175,51 +165,32 @@ public sealed class LookupHistoryWindow : Window, IDisposable
             ImGui.SetTooltip($"{displayName}\n{displayId}");
         }
 
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.25f * ImGui.GetTextLineHeight()));
+        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.25f * lineHeight));
     }
 
-    private void DrawSelectedDetails()
+    private void DrawSelectedDetails(IReadOnlyList<BttLookupHistoryEntry> entries)
     {
-        EnsureSelectedEntry();
-        if (_selectedKey == null)
+        if (_selectedKey == null || entries.FirstOrDefault(entry => entry.Key == _selectedKey) is not { } selectedEntry)
         {
             ImGui.TextWrapped("Select a history entry to review it.");
             return;
         }
 
-        RefreshSelectedIfChanged();
+        if (_resolvedItem is not { } item) return;
 
-        if (_resolvedItem == null)
-        {
-            ImGui.TextWrapped("Unable to resolve this history entry.");
-            return;
-        }
-
-        var selectedEntry = SelectedEntry();
-        if (selectedEntry == null)
-        {
-            ImGui.TextWrapped("Selected history entry is no longer available.");
-            return;
-        }
-
-        DrawSelectedHeader(_resolvedItem, selectedEntry);
+        DrawSelectedHeader(item, selectedEntry);
 
         using var child = ImRaii.Child("##LookupHistoryDetails", new Vector2(-1, -1), false);
         if (!child) return;
 
-        foreach (var line in _resolvedItem.Lines)
+        foreach (var line in item.Lines)
         {
-            LanguageTextBlock.Draw(
-                line.Available ? null : "Unavailable",
-                line.Text,
-                LanguageTextBlock.LanguageColour(line.Language),
-                line.Language.DisplayName(),
-                line.Available ? Ui.ColourWhite : Ui.ColourWhite3);
+            LanguageTextBlock.Draw(line);
 
             if (_copyMode && line.Available)
             {
-                ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 14f);
-                if (ImGui.SmallButton($"Copy {line.Language.DisplayName()}##{_resolvedItem.Key}:{line.Language}"))
+                ImGui.SetCursorPosX(ImGui.GetCursorPosX() + Ui.AccentBlockIndent);
+                if (ImGui.SmallButton($"Copy {line.Language.DisplayName()}##{item.Key}:{line.Language}"))
                 {
                     ImGui.SetClipboardText(line.Text);
                 }
@@ -231,96 +202,54 @@ public sealed class LookupHistoryWindow : Window, IDisposable
 
     private void DrawSelectedHeader(BttLookupResolvedItem item, BttLookupHistoryEntry entry)
     {
-        using var font = Data.TranslatedUiFont.Push();
-        var displayName = BttLookupDisplay.TitleForDisplay(item, entry.DisplayName);
+        using var font = _plugin.TranslationFonts.Ui.Push();
         var timeText = entry.LastSeenAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
-
+        var timeX = ImGui.GetWindowContentRegionMax().X - ImGui.CalcTextSize(timeText).X;
         var startY = ImGui.GetCursorPosY();
+
+        ImGui.PushTextWrapPos(timeX - ImGui.GetStyle().ItemSpacing.X);
         ImGui.TextColored(Ui.ColourCyan, item.KindLabel);
         ImGui.SameLine();
-        ImGui.TextWrapped(displayName);
+        ImGui.TextWrapped(BttLookupDisplay.TitleForDisplay(item, entry.DisplayName));
+        ImGui.PopTextWrapPos();
         var afterTitlePosition = ImGui.GetCursorPos();
 
-        if (!string.IsNullOrWhiteSpace(timeText))
-        {
-            var timeWidth = ImGui.CalcTextSize(timeText).X;
-            var rightX = ImGui.GetWindowContentRegionMax().X - timeWidth;
-            if (rightX > ImGui.GetCursorPosX())
-            {
-                ImGui.SetCursorPos(new Vector2(rightX, startY));
-                ImGui.TextDisabled(timeText);
-            }
-        }
+        ImGui.SetCursorPos(new Vector2(timeX, startY));
+        ImGui.TextDisabled(timeText);
 
         ImGui.SetCursorPos(afterTitlePosition);
-        var id = BttLookupDisplay.DisplayId(item.Key);
-        if (!string.IsNullOrWhiteSpace(id))
-        {
-            ImGui.TextDisabled(id);
-        }
+        ImGui.TextDisabled(BttLookupDisplay.DisplayId(item.Key));
 
-        if (_copyMode)
+        if (_copyMode && ImGui.Button("Copy all"))
         {
-            if (ImGui.Button("Copy all"))
-            {
-                ImGui.SetClipboardText(BuildCopyText(item));
-            }
+            ImGui.SetClipboardText(BuildCopyText(item));
         }
 
         ImGui.Separator();
     }
 
-    private void EnsureSelectedEntry()
+    private void SelectExistingEntry(IReadOnlyList<BttLookupHistoryEntry> entries)
     {
-        var entries = _plugin.LookupHistory.Entries;
-        if (entries.Count == 0)
-        {
-            _selectedKey = null;
-            return;
-        }
-
         if (_selectedKey != null && entries.Any(entry => entry.Key == _selectedKey)) return;
 
-        _selectedKey = entries[0].Key;
+        _selectedKey = entries.Count == 0 ? null : entries[0].Key;
     }
-
-    private BttLookupHistoryEntry? SelectedEntry() => _selectedKey == null
-        ? null
-        : _plugin.LookupHistory.Entries.FirstOrDefault(entry => entry.Key == _selectedKey);
 
     private void RefreshSelected()
     {
-        UpdateDataRequirement();
         if (_selectedKey == null)
         {
             _resolvedKey = null;
             _resolvedItem = null;
             _resolvedGeneration = -1;
+            ClearDataRequirement();
             return;
         }
 
+        _plugin.LookupResolver.SetRequirement(BttLookupResolver.HistoryConsumer, _selectedKey.Kind);
         _resolvedGeneration = _plugin.LookupResolver.Generation(_selectedKey.Kind);
         _resolvedItem = _plugin.LookupResolver.Resolve(_selectedKey);
         _resolvedKey = _selectedKey;
-    }
-
-    private void RefreshSelectedIfChanged()
-    {
-        if (_selectedKey == null) return;
-        if (_resolvedItem == null
-            || _resolvedKey != _selectedKey
-            || _resolvedGeneration != _plugin.LookupResolver.Generation(_selectedKey.Kind))
-            RefreshSelected();
-    }
-
-    private void UpdateDataRequirement()
-    {
-        if (IsOpen && _selectedKey != null)
-        {
-            _plugin.LookupResolver.SetRequirement(BttLookupResolver.HistoryConsumer, _selectedKey.Kind);
-            return;
-        }
-        ClearDataRequirement();
     }
 
     private void ClearDataRequirement() => _plugin.LookupResolver.ClearRequirement(BttLookupResolver.HistoryConsumer);

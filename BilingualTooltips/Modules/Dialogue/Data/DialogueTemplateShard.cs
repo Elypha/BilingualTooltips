@@ -39,7 +39,6 @@ internal sealed class DialogueTemplateShard
         return new DialogueTemplateShard(data, offsets, entryFlagsOffset, templateBytesOffset);
     }
 
-    // a language the package doesn't have
     public static DialogueTemplateShard Empty(int entryCount) => new(new byte[entryCount], new int[entryCount + 1], 0, 0);
 
     public bool GuessesBranch(int entryId) => (_data[_entryFlagsOffset + entryId] & GuessesBranchFlag) != 0;

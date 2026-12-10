@@ -9,21 +9,20 @@ public partial class ConfigWindow
 {
     private readonly HotkeyEditor _tooltipShortcutHotkeyEditor = new();
 
-    private void DrawTooltipsTab(float padding)
+    private void DrawTooltipsTab()
     {
         var suffix = $"###{Name}[Tooltips]";
-        using var layout = BeginSettingsLayout("Tooltips", 170f);
+        using var layout = _settingsLayout.Begin("Tooltips", 170f);
 
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.4f * padding * ImGui.GetTextLineHeight()));
         DrawItemTooltipSettings(suffix, layout);
 
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.8f * ImGui.GetTextLineHeight()));
+        SectionGap();
         DrawActionTooltipSettings(suffix, layout);
 
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.8f * ImGui.GetTextLineHeight()));
+        SectionGap();
         DrawTooltipBehaviourSettings(suffix, layout);
 
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.8f * ImGui.GetTextLineHeight()));
+        SectionGap();
         DrawTooltipAppearanceSettings(suffix, layout);
     }
 
@@ -31,7 +30,7 @@ public partial class ConfigWindow
     {
         ImGui.TextColored(Ui.ColourCyan, "Behaviour");
 
-        using var table = BeginConfigTable("##BTTTooltipBehaviour", layout);
+        using var table = layout.BeginTable("##BTTTooltipBehaviour");
         if (!table) return;
 
         SettingsRows.ShortcutControls(
@@ -45,18 +44,9 @@ public partial class ConfigWindow
             "When enabled, tooltip translations are shown only while this shortcut is held.",
             onChanged: () =>
             {
-                if (_plugin.Config.TooltipShortcutEnabled)
-                {
-                    ResetTooltipTextNodes();
-                }
-
-                _plugin.Config.Save();
+                if (_plugin.Config.TooltipShortcutEnabled) _plugin.TooltipHandler.ReleaseAllCurrent();
+                MioConfig.Save();
             });
-    }
-
-    private void ResetTooltipTextNodes()
-    {
-        _plugin.TooltipHandler.ReleaseAllCurrent();
     }
 
     private void DrawItemTooltipSettings(string suffix, AlignedSettingsLayout.Scope layout)
@@ -64,7 +54,7 @@ public partial class ConfigWindow
         ImGui.TextColored(Ui.ColourCyan, "Item tooltip");
         ImGuiComponents.HelpMarker("Additional language shown on item tooltips. Languages and items your client doesn't have are read from the resource package.");
 
-        using var table = BeginConfigTable("##BTTItemTooltip", layout);
+        using var table = layout.BeginTable("##BTTItemTooltip");
         if (!table) return;
 
         DrawGameTextLanguageRow(
@@ -75,15 +65,13 @@ public partial class ConfigWindow
             value =>
             {
                 _plugin.Config.LanguageItemTooltipName = value;
-                _plugin.Config.Save();
+                MioConfig.Save();
                 UpdateGameTextLanguages();
                 if (value == BttLanguage.Off)
                 {
                     _plugin.TooltipHandler.ReleaseCurrent(TooltipDetailAddon.ItemDetail, TooltipDetailParts.Name);
                 }
-            },
-            managed: true,
-            includePackageLanguages: true);
+            });
 
         DrawGameTextLanguageRow(
             layout,
@@ -93,15 +81,13 @@ public partial class ConfigWindow
             value =>
             {
                 _plugin.Config.LanguageItemTooltipDescription = value;
-                _plugin.Config.Save();
+                MioConfig.Save();
                 UpdateGameTextLanguages();
                 if (value == BttLanguage.Off)
                 {
                     _plugin.TooltipHandler.ReleaseCurrent(TooltipDetailAddon.ItemDetail, TooltipDetailParts.Description);
                 }
-            },
-            managed: true,
-            includePackageLanguages: true);
+            });
     }
 
     private void DrawActionTooltipSettings(string suffix, AlignedSettingsLayout.Scope layout)
@@ -111,7 +97,7 @@ public partial class ConfigWindow
             "Additional language shown on actions, traits, general actions, minions, and mounts.\n" +
             "Translations are raw game text; unsupported expressions can still produce odd or missing text.");
 
-        using var table = BeginConfigTable("##BTTActionTooltip", layout);
+        using var table = layout.BeginTable("##BTTActionTooltip");
         if (!table) return;
 
         DrawGameTextLanguageRow(
@@ -122,15 +108,13 @@ public partial class ConfigWindow
             value =>
             {
                 _plugin.Config.LanguageActionTooltipName = value;
-                _plugin.Config.Save();
+                MioConfig.Save();
                 UpdateGameTextLanguages();
                 if (value == BttLanguage.Off)
                 {
                     _plugin.TooltipHandler.ReleaseCurrent(TooltipDetailAddon.ActionDetail, TooltipDetailParts.Name);
                 }
-            },
-            managed: true,
-            includePackageLanguages: true);
+            });
 
         DrawGameTextLanguageRow(
             layout,
@@ -140,22 +124,20 @@ public partial class ConfigWindow
             value =>
             {
                 _plugin.Config.LanguageActionTooltipDescription = value;
-                _plugin.Config.Save();
+                MioConfig.Save();
                 UpdateGameTextLanguages();
                 if (value == BttLanguage.Off)
                 {
                     _plugin.TooltipHandler.ReleaseCurrent(TooltipDetailAddon.ActionDetail, TooltipDetailParts.Description);
                 }
-            },
-            managed: true,
-            includePackageLanguages: true);
+            });
     }
 
     private void DrawTooltipAppearanceSettings(string suffix, AlignedSettingsLayout.Scope layout)
     {
         ImGui.TextColored(Ui.ColourCyan, "Tooltip appearance");
 
-        using var table = BeginConfigTable("##BTTTooltipAppearance", layout);
+        using var table = layout.BeginTable("##BTTTooltipAppearance");
         if (!table) return;
 
         SettingsRows.DefaultedInputInt(

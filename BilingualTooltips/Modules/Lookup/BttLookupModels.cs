@@ -96,12 +96,12 @@ public sealed record BttLookupResolvedLine(
     bool Available
 );
 
-public sealed class BttLookupHistoryEntry
+public sealed record BttLookupHistoryEntry
 {
-    public BttLookupKey Key { get; set; } = BttLookupKey.Unknown;
-    public string DisplayName { get; set; } = "";
-    public DateTimeOffset LastSeenAt { get; set; }
-    public int Count { get; set; }
+    public BttLookupKey Key { get; init; } = BttLookupKey.Unknown;
+    public string DisplayName { get; init; } = "";
+    public DateTimeOffset LastSeenAt { get; init; }
+    public int Count { get; init; }
 }
 
 [Flags]

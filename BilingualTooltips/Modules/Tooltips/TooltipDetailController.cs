@@ -1,3 +1,4 @@
+using BilingualTooltips.Modules.Lookup;
 using Dalamud.Game.Addon.Lifecycle;
 using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
 using FFXIVClientStructs.FFXIV.Component.GUI;
@@ -19,19 +20,23 @@ sealed unsafe class TooltipDetailController
     private readonly Func<bool> _shouldShowTranslations;
     private readonly Func<TooltipDetailContent?> _resolveContent;
     private readonly Func<TooltipDetailAppearance> _getAppearance;
+    private readonly Action<BttLookupKey> _onApplied;
     private TooltipUpdateTransaction? _pendingUpdate;
+    private BttLookupKey? _appliedKey;
 
     public TooltipDetailController(
         TooltipDetailAddonContract addonContract,
         Func<bool> shouldShowTranslations,
         Func<TooltipDetailContent?> resolveContent,
-        Func<TooltipDetailAppearance> getAppearance)
+        Func<TooltipDetailAppearance> getAppearance,
+        Action<BttLookupKey> onApplied)
     {
         _addonContract = addonContract;
         _mutation = new TooltipDetailMutation(addonContract);
         _shouldShowTranslations = shouldShowTranslations;
         _resolveContent = resolveContent;
         _getAppearance = getAppearance;
+        _onApplied = onApplied;
     }
 
     public string AddonName => _addonContract.AddonName;
@@ -60,7 +65,7 @@ sealed unsafe class TooltipDetailController
             _mutation.ReleaseName(addon, clearCache: string.IsNullOrEmpty(content?.Name));
         }
 
-        if (content is { IsEmpty: false } resolvedContent)
+        if (content is { } resolvedContent)
             _pendingUpdate = new TooltipUpdateTransaction((nint)addon, resolvedContent);
     }
 
@@ -89,6 +94,11 @@ sealed unsafe class TooltipDetailController
                 appearance.DescriptionColourKey,
                 appearance.DescriptionDividerGapBefore,
                 appearance.DescriptionDividerGapAfter);
+
+            // refreshes like cooldown ticks redo the same tooltip, count it once until it hides
+            if (pendingUpdate.Content.Key == _appliedKey) return;
+            _appliedKey = pendingUpdate.Content.Key;
+            _onApplied(pendingUpdate.Content.Key);
         }
         finally
         {
@@ -99,6 +109,7 @@ sealed unsafe class TooltipDetailController
     public void CleanupHandler(AddonEvent type, AddonArgs args)
     {
         _pendingUpdate = null;
+        _appliedKey = null;
         var addon = (AtkUnitBase*)args.Addon.Address;
         _mutation.Release(addon);
     }
@@ -115,10 +126,7 @@ sealed unsafe class TooltipDetailController
     private readonly record struct TooltipUpdateTransaction(nint AddonAddress, TooltipDetailContent Content);
 }
 
-readonly record struct TooltipDetailContent(string Name, string Description)
-{
-    public bool IsEmpty => string.IsNullOrEmpty(Name) && string.IsNullOrEmpty(Description);
-}
+readonly record struct TooltipDetailContent(BttLookupKey Key, string Name, string Description);
 
 readonly record struct TooltipDetailAppearance(
     ushort NameColourKey,

@@ -96,7 +96,6 @@ public sealed class PackageHandler : IDisposable
         }
         catch
         {
-            // a failed check means no update, e.g. while the server is down
             _remote = null;
             throw;
         }
@@ -156,6 +155,7 @@ public sealed class PackageHandler : IDisposable
                 {
                     _failure = $"{failure} Check the plugin log for details.";
                     Service.Log.Warning(ex, $"[PackageHandler] {failure}");
+                    CleanStaging();
                 }
                 finally
                 {
@@ -179,7 +179,6 @@ public sealed class PackageHandler : IDisposable
 
     // opening the panel
     // --------------------------------
-    // call after anything that can start or stop using the package
     public void OnUsageChanged()
     {
         var inUse = IsInUse();

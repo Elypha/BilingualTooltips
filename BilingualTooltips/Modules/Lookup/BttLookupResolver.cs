@@ -1,13 +1,14 @@
 using BilingualTooltips.Modules.Dialogue;
 using BilingualTooltips.Modules.Dialogue.Data;
 using BilingualTooltips.Modules.GameText;
+using BilingualTooltips.Modules.Package;
 
 namespace BilingualTooltips.Modules.Lookup;
 
 public sealed class BttLookupResolver
 {
     public const string HistoryConsumer = "lookup-history";
-    public const string ShowcaseConsumer = "general-showcase";
+    public const string ShowcaseConsumer = "history-showcase";
     private static readonly DialogueShardRequirement DialogueRequirement = DialogueShardRequirement.ForLookupHistory();
     private readonly BilingualTooltipsPlugin _plugin;
     private readonly Dictionary<string, BttLookupKind> _consumers = new(StringComparer.Ordinal);
@@ -106,8 +107,9 @@ public sealed class BttLookupResolver
                 ? UnavailableGameTextLine(language)
                 : new BttLookupResolvedLine(language, body, true);
         }
-        catch
+        catch (Exception ex)
         {
+            Service.Log.Warning(ex, $"[Lookup] Failed to read game text in {language.ToPackageCode()}");
             return new BttLookupResolvedLine(language, BttLookupDisplay.FailedToReadLanguageMessage, false);
         }
     }
@@ -116,9 +118,9 @@ public sealed class BttLookupResolver
     {
         var message = _plugin.GameTextStoreProvider.GetState(language) switch
         {
-            GameTextLoadState.Loading => BttLookupDisplay.GameTextDataLoadingMessage,
-            GameTextLoadState.PackageMissing => BttLookupDisplay.NoGameTextPackageMessage,
-            GameTextLoadState.Failed => BttLookupDisplay.GameTextDataFailedMessage,
+            PackageDataState.Loading => BttLookupDisplay.GameTextDataLoadingMessage,
+            PackageDataState.PackageMissing => BttLookupDisplay.NoGameTextPackageMessage,
+            PackageDataState.Failed => BttLookupDisplay.GameTextDataFailedMessage,
             _ => BttLookupDisplay.NoTextInLanguageMessage,
         };
         return new BttLookupResolvedLine(language, message, false);
@@ -182,7 +184,7 @@ public sealed class BttLookupResolver
         }
         catch (Exception ex)
         {
-            Service.Log.Debug(ex, $"[LookupHistory] Failed to resolve dialogue entry: {key}/{language}");
+            Service.Log.Warning(ex, $"[Lookup] Failed to read dialogue {key} in {language.ToPackageCode()}");
             return new BttLookupResolvedLine(language, BttLookupDisplay.FailedToReadLanguageMessage, false);
         }
     }

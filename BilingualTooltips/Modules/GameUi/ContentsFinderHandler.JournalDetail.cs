@@ -14,7 +14,7 @@ public unsafe partial class ContentsFinderHandler
         var addon = (AtkUnitBase*)args.Addon.Address;
         if (addon == null || !addon->IsVisible)
         {
-            ReleaseJournalDetail();
+            _journalDetail.ReleaseCurrent();
             _contentsFinderAddonId = 0;
             return;
         }
@@ -25,20 +25,16 @@ public unsafe partial class ContentsFinderHandler
 
     private void ContentsFinderCleanupHandler(AddonEvent type, AddonArgs args)
     {
-        ReleaseJournalDetail();
+        _journalDetail.ReleaseCurrent();
         _contentsFinderAddonId = 0;
     }
 
-    private void JournalDetailCleanupHandler(AddonEvent type, AddonArgs args)
-    {
-        _journalDetail.CleanupHandler(type, args);
-    }
-
-    private ContentsFinderNameContent? ResolveJournalDetailContent() =>
+    private GameUiNameContent? ResolveJournalDetailContent() =>
         GameTextResolver.TryGetSelectedContentReference(out var reference)
             ? ResolveContentName(reference, ResolveCurrentClientContentName(reference))
             : null;
 
+    // other windows have their own JournalDetail, only take the duty finder's
     private AtkUnitBase* LocateParentScopedJournalDetailAddon()
     {
         if (_contentsFinderAddonId == 0) return null;
@@ -50,14 +46,12 @@ public unsafe partial class ContentsFinderHandler
         for (var i = 0; i < unitList->Count; i++)
         {
             var addon = unitList->Entries[i].Value;
-            if (addon == null
-                || addon->ParentId != _contentsFinderAddonId
-                || addon->NameString != _journalDetail.AddonName)
+            if (addon != null
+                && addon->ParentId == _contentsFinderAddonId
+                && addon->NameString == _journalDetail.AddonName)
             {
-                continue;
+                return addon;
             }
-
-            return addon;
         }
 
         return null;

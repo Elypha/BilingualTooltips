@@ -20,14 +20,12 @@ internal static class BilingualTooltipsConfigMigrationV0ToV1
         CopyLegacyLanguage(root, "LanguageActionTooltipName", value => config.LanguageActionTooltipName = value);
         CopyLegacyLanguage(root, "LanguageActionTooltipDescription", value => config.LanguageActionTooltipDescription = value);
         CopyLegacyLanguage(root, "ContentsFinderName", value => config.GameUiNameLanguage = value);
-        CopyLegacyLanguage(root, "ContentsFinderDescription", value => config.GameUiDescriptionLanguage = value);
 
         CopyInt(root, "ItemNameColourKey", value => config.ItemNameColourKey = value);
         CopyInt(root, "ItemDescriptionColourKey", value => config.ItemDescriptionColourKey = value);
         CopyInt(root, "ActionNameColourKey", value => config.ActionNameColourKey = value);
         CopyInt(root, "ActionDescriptionColourKey", value => config.ActionDescriptionColourKey = value);
         CopyInt(root, "ContentNameColourKey", value => config.GameUiNameColourKey = value);
-        CopyInt(root, "ContentDescColourKey", value => config.GameUiDescriptionColourKey = value);
 
         CopyBool(root, "TemporaryEnableOnly", value => config.TooltipShortcutEnabled = value);
         CopyHotkey(root, "TemporaryEnableHotkey", value => config.TooltipShortcutHotkey = value);

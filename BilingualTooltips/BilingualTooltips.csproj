@@ -20,18 +20,12 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Deterministic>true</Deterministic>
     <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+    <!-- IDE0005 (unused usings) only reports with this on, CS1591 below silences the missing docs it asks for -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <NoWarn>CS1591</NoWarn>
   </PropertyGroup>
-
-  <ProjectExtensions>
-    <DalamudPlugin>
-      <Hidden>False</Hidden>
-    </DalamudPlugin>
-  </ProjectExtensions>
 
   <ItemGroup>
     <ProjectReference Include="..\Miosuke\Miosuke\Miosuke.csproj" />

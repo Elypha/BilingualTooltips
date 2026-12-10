@@ -6,15 +6,14 @@ namespace BilingualTooltips.Windows;
 
 public partial class ConfigWindow
 {
-    private void DrawGameUiTab(float padding)
+    private void DrawGameUiTab()
     {
         var suffix = $"###{Name}[GameUI]";
-        using var layout = BeginSettingsLayout("GameUI", 150f);
+        using var layout = _settingsLayout.Begin("GameUI", 150f);
 
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.4f * padding * ImGui.GetTextLineHeight()));
         DrawGameUiTextSettings(suffix, layout);
 
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.8f * ImGui.GetTextLineHeight()));
+        SectionGap();
         DrawGameUiAppearanceSettings(suffix, layout);
     }
 
@@ -23,8 +22,8 @@ public partial class ConfigWindow
         ImGui.TextColored(Ui.ColourCyan, "Duty finder names");
         ImGuiComponents.HelpMarker("Additional language shown in duty finder and related duty windows.");
 
+        using (var table = layout.BeginTable("##BTTDutyFinderText"))
         {
-            using var table = BeginConfigTable("##BTTDutyFinderText", layout);
             if (!table) return;
 
             DrawGameTextLanguageRow(
@@ -35,37 +34,18 @@ public partial class ConfigWindow
                 value =>
                 {
                     _plugin.Config.GameUiNameLanguage = value;
-                    _plugin.Config.Save();
+                    MioConfig.Save();
                     UpdateGameTextLanguages();
-                    if (value == BttLanguage.Off)
-                    {
-                        _plugin.ContentsHandler.ReleaseJournalDetail();
-                        _plugin.ContentsHandler.ReleaseContentsFinderConfirm();
-                    }
-                },
-                managed: true,
-                includePackageLanguages: true);
-
-            DrawGameTextLanguageRow(
-                layout,
-                "Description",
-                $"{suffix}GameUiDescriptionLanguage",
-                _plugin.Config.GameUiDescriptionLanguage,
-                value =>
-                {
-                    _plugin.Config.GameUiDescriptionLanguage = value;
-                    _plugin.Config.Save();
-                },
-                managed: true);
-            ImGuiComponents.HelpMarker("WIP; low priority.");
+                    if (value == BttLanguage.Off) _plugin.ContentsFinderHandler.ReleaseAllCurrent();
+                });
         }
 
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.6f * ImGui.GetTextLineHeight()));
+        SubsectionGap();
         ImGui.TextColored(Ui.ColourCyan, "Cosmic mission names");
         ImGuiComponents.HelpMarker("Additional language shown in Cosmic Exploration mission windows.");
 
+        using (var table = layout.BeginTable("##BTTCosmicMissionText"))
         {
-            using var table = BeginConfigTable("##BTTCosmicMissionText", layout);
             if (!table) return;
 
             DrawGameTextLanguageRow(
@@ -76,15 +56,10 @@ public partial class ConfigWindow
                 value =>
                 {
                     _plugin.Config.CosmicMissionNameLanguage = value;
-                    _plugin.Config.Save();
+                    MioConfig.Save();
                     UpdateGameTextLanguages();
-                    if (value == BttLanguage.Off)
-                    {
-                        _plugin.CosmicMissionsHandler.ReleaseAllCurrent();
-                    }
-                },
-                managed: true,
-                includePackageLanguages: true);
+                    if (value == BttLanguage.Off) _plugin.CosmicMissionsHandler.ReleaseAllCurrent();
+                });
         }
     }
 
@@ -92,8 +67,8 @@ public partial class ConfigWindow
     {
         ImGui.TextColored(Ui.ColourCyan, "Duty finder name appearance");
 
+        using (var table = layout.BeginTable("##BTTDutyFinderAppearance"))
         {
-            using var table = BeginConfigTable("##BTTDutyFinderAppearance", layout);
             if (!table) return;
 
             SettingsRows.DefaultedInputInt(
@@ -102,14 +77,6 @@ public partial class ConfigWindow
                 $"{suffix}GameUiNameColourKey",
                 ref _plugin.Config.GameUiNameColourKey,
                 DefaultConfig.GameUiNameColourKey,
-                onChanged: MioConfig.Save);
-            SettingsControls.DrawUiColourKeyHelpMarker();
-            SettingsRows.DefaultedInputInt(
-                layout,
-                "Description colour",
-                $"{suffix}GameUiDescriptionColourKey",
-                ref _plugin.Config.GameUiDescriptionColourKey,
-                DefaultConfig.GameUiDescriptionColourKey,
                 onChanged: MioConfig.Save);
             SettingsControls.DrawUiColourKeyHelpMarker();
             SettingsRows.DefaultedInputFloat(
@@ -128,11 +95,11 @@ public partial class ConfigWindow
                 onChanged: MioConfig.Save);
         }
 
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.6f * ImGui.GetTextLineHeight()));
+        SubsectionGap();
         ImGui.TextColored(Ui.ColourCyan, "Cosmic mission name appearance");
 
+        using (var table = layout.BeginTable("##BTTCosmicMissionAppearance"))
         {
-            using var table = BeginConfigTable("##BTTCosmicMissionAppearance", layout);
             if (!table) return;
 
             SettingsRows.DefaultedInputInt(

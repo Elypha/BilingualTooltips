@@ -20,89 +20,91 @@ public partial class ConfigWindow : Window, IDisposable
     private static readonly Vector4 ResourcesTabColour = Ui.HslaToDecimal(270, 0.80, 0.86);
     private static readonly Vector4 HelpTabColour = Ui.HslaToDecimal(39, 1.00, 0.82);
     private static readonly BilingualTooltipsConfig DefaultConfig = new();
+    private static readonly BttLanguage[] GameTextLanguages = [BttLanguage.Off, .. BttLanguageExtensions.AllLanguages];
 
     private readonly AlignedSettingsLayout _settingsLayout = new();
-
     private readonly BilingualTooltipsPlugin _plugin;
+    private readonly ConfigTab[] _tabs;
     private string? _activeConfigTabName;
     private string? _requestedTabName;
+    private IDisposable? _theme;
 
-    public ConfigWindow(BilingualTooltipsPlugin plugin) : base(
-        "BilingualTooltips Configuration"
-        // ImGuiWindowFlags.NoResize |
-        // ImGuiWindowFlags.NoCollapse |
-        // ImGuiWindowFlags.NoScrollbar |
-        // ImGuiWindowFlags.NoScrollWithMouse
-    )
+    public ConfigWindow(BilingualTooltipsPlugin plugin) : base("BilingualTooltips Configuration")
     {
         Size = new Vector2(550, 700);
         SizeCondition = ImGuiCond.FirstUseEver;
 
         _plugin = plugin;
+        _tabs =
+        [
+            new ConfigTab(GeneralTabName, DrawGeneralTab, null),
+            new ConfigTab(HistoryTabName, DrawHistoryTab, HistoryTabColour),
+            new ConfigTab(TooltipsTabName, DrawTooltipsTab, TooltipsTabColour),
+            new ConfigTab(GameUiTabName, DrawGameUiTab, GameUiTabColour),
+            new ConfigTab(DialogueTabName, DrawDialogueTab, DialogueTabColour),
+            new ConfigTab(ResourcesTabName, DrawResourcesTab, ResourcesTabColour),
+            new ConfigTab(HelpTabName, DrawHelpTab, HelpTabColour),
+        ];
     }
 
     public void Dispose()
     {
-        ClearGeneralShowcaseRequirement();
-        GC.SuppressFinalize(this);
+        ResetHistoryShowcase();
     }
 
-    public void OpenResources()
+    public void OpenResources() => OpenTab(ResourcesTabName);
+
+    public void OpenHelp() => OpenTab(HelpTabName);
+
+    private void OpenTab(string name)
     {
-        _requestedTabName = ResourcesTabName;
+        _requestedTabName = name;
         IsOpen = true;
     }
 
     public override void OnOpen()
     {
         _activeConfigTabName = null;
-        UpdateGeneralShowcaseRequirement();
     }
 
     public override void OnClose()
     {
-        ClearGeneralShowcaseRequirement();
-        _plugin.Config.Save();
+        ResetHistoryShowcase();
+        MioConfig.Save();
     }
 
-    public override void PreDraw()
-    {
-        if (_plugin.Config.EnableTheme)
-        {
-            _plugin.PluginTheme.Push();
-            _plugin.PluginThemeEnabled = true;
-        }
-    }
+    public override void PreDraw() => _theme = _plugin.PushTheme();
 
     public override void PostDraw()
     {
-        if (_plugin.PluginThemeEnabled)
-        {
-            _plugin.PluginTheme.Pop();
-            _plugin.PluginThemeEnabled = false;
-        }
+        _theme?.Dispose();
+        _theme = null;
     }
 
     public override void Draw()
     {
-        UpdateGeneralShowcaseRequirement();
-        float padding = 0.8f;
+        if (!HistoryShowcaseActive) ResetHistoryShowcase();
+
         // take the request first, one made while drawing the tabs applies on the next frame
         var requestedTabName = _requestedTabName;
         _requestedTabName = null;
-        DrawConfigTabBar(
-            $"###{Name}[ConfigTabs]",
-            requestedTabName,
-            ImGuiTabBarFlags.None,
-            [
-                new ConfigTab(GeneralTabName, () => DrawGeneralTab(padding), null, true),
-                new ConfigTab(HistoryTabName, () => DrawHistoryTab(padding), HistoryTabColour, true),
-                new ConfigTab(TooltipsTabName, () => DrawTooltipsTab(padding), TooltipsTabColour, true),
-                new ConfigTab(GameUiTabName, () => DrawGameUiTab(padding), GameUiTabColour, true),
-                new ConfigTab(DialogueTabName, () => DrawDialogueTab(padding), DialogueTabColour, true),
-                new ConfigTab(ResourcesTabName, () => DrawResourcesTab(padding), ResourcesTabColour, true),
-                new ConfigTab(HelpTabName, () => DrawHelpTab(padding), HelpTabColour, true),
-            ]);
+
+        using var tabBar = ImRaii.TabBar($"###{Name}[ConfigTabs]");
+        if (!tabBar) return;
+
+        foreach (var tab in _tabs)
+        {
+            var tabFlags = requestedTabName == tab.Name ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
+            using var tabItem = BeginConfigTabItem(tab, tabFlags);
+            if (!tabItem) continue;
+
+            using var child = ImRaii.Child($"{tab.Name}Child");
+            if (!child) continue;
+
+            _activeConfigTabName = tab.Name;
+            Gap(0.32f);
+            tab.Draw();
+        }
     }
 
     private void UpdateGameTextLanguages()
@@ -111,76 +113,44 @@ public partial class ConfigWindow : Window, IDisposable
         _plugin.PackageHandler.OnUsageChanged();
     }
 
-    private AlignedSettingsLayout.Scope BeginSettingsLayout(string id, float fallbackLabelWidth) =>
-        _settingsLayout.Begin(id, fallbackLabelWidth);
+    private static readonly Vector2 PanelPadding = new(10f, 8f);
 
-    private static ImRaii.TableDisposable BeginConfigTable(string id, AlignedSettingsLayout.Scope layout) =>
-        layout.BeginTable(id);
+    // sized from what MeasurePanelHeight got last frame
+    private static ImRaii.ChildDisposable BeginBorderedPanel(string id, float height)
+    {
+        using var styles = ImRaii.PushStyle(ImGuiStyleVar.ChildRounding, 6f).Push(ImGuiStyleVar.WindowPadding, PanelPadding);
+        using var colours = ImRaii.PushColor(ImGuiCol.ChildBg, Vector4.Zero).Push(ImGuiCol.Border, new Vector4(1f, 1f, 1f, 0.18f));
+        return ImRaii.Child(id, new Vector2(-1, height), true, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
+    }
+
+    private static float MeasurePanelHeight(float contentStartY) =>
+        MathF.Ceiling(ImGui.GetCursorPosY() - contentStartY - ImGui.GetStyle().ItemSpacing.Y + (PanelPadding.Y * 2));
+
+    private static void Gap(float lines) => ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (lines * ImGui.GetTextLineHeight()));
+
+    private static void SectionGap() => Gap(0.8f);
+
+    private static void SubsectionGap() => Gap(0.6f);
 
     private static void DrawGameTextLanguageRow(
         AlignedSettingsLayout.Scope layout,
         string label,
         string id,
         BttLanguage current,
-        Action<BttLanguage> onChanged,
-        bool managed = false,
-        bool includePackageLanguages = false)
+        Action<BttLanguage> onChanged)
     {
         layout.BeginRow(label, Ui.ColourWhiteDim);
         ImGui.SetNextItemWidth(160);
-        using var background = SettingsControls.PushManagedControlBackground(managed);
+        using var background = SettingsControls.PushManagedControlBackground(true);
         using var combo = ImRaii.Combo(id, current.DisplayName());
         if (!combo) return;
 
-        if (ImGui.Selectable(BttLanguage.Off.DisplayName(), current == BttLanguage.Off) && current != BttLanguage.Off)
-        {
-            onChanged(BttLanguage.Off);
-        }
-
-        foreach (var language in includePackageLanguages ? BttLanguageExtensions.PackageLanguages : BttLanguageExtensions.GameClientLanguages)
+        foreach (var language in GameTextLanguages)
         {
             if (ImGui.Selectable(language.DisplayName(), language == current) && language != current)
             {
                 onChanged(language);
             }
-        }
-    }
-
-    private void DrawConfigTabBar(string id, string? openTabName, ImGuiTabBarFlags flags, params ConfigTab[] tabs)
-    {
-        using var tabBar = ImRaii.TabBar(id, flags);
-        if (!tabBar) return;
-
-        foreach (var tab in tabs)
-        {
-            var tabFlags = openTabName == tab.Name ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
-            using var tabItem = BeginConfigTabItem(tab, tabFlags);
-            if (!tabItem) continue;
-
-            if (tab.Child)
-            {
-                using var child = ImRaii.Child($"{tab.Name}Child");
-                if (!child) continue;
-
-                NotifyConfigTabActive(tab.Name);
-                tab.Draw();
-                continue;
-            }
-
-            NotifyConfigTabActive(tab.Name);
-            tab.Draw();
-        }
-    }
-
-    private void NotifyConfigTabActive(string tabName)
-    {
-        if (string.Equals(_activeConfigTabName, tabName, StringComparison.Ordinal)) return;
-
-        _activeConfigTabName = tabName;
-        if (tabName != GeneralTabName) ClearGeneralShowcaseRequirement();
-        if (string.Equals(tabName, GeneralTabName, StringComparison.Ordinal))
-        {
-            RefreshGeneralShowcase(force: true);
         }
     }
 
@@ -190,5 +160,5 @@ public partial class ConfigWindow : Window, IDisposable
         return ImRaii.TabItem(tab.Name, flags);
     }
 
-    private readonly record struct ConfigTab(string Name, Action Draw, Vector4? Colour, bool Child);
+    private readonly record struct ConfigTab(string Name, Action Draw, Vector4? Colour);
 }

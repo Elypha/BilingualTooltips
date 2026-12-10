@@ -7,15 +7,14 @@ public partial class ConfigWindow
     private const float InterfaceCuePreviewWidth = 104f;
     private const float InterfaceCuePreviewColumnWidth = 112f;
 
-    private static void DrawHelpTab(float padding)
+    private static void DrawHelpTab()
     {
         const string discordUrl = "https://discord.com/invite/holdshift";
         const string githubIssuesUrl = "https://github.com/Elypha/BilingualTooltips/issues";
 
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.5f * padding * ImGui.GetTextLineHeight()));
         ImGui.TextWrapped("Thanks for being interested in testing this niche plugin!");
         ImGui.TextWrapped("Feedback and bug reports are welcome via:");
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.5f * ImGui.GetTextLineHeight()));
+        Gap(0.5f);
 
         DrawHelpQuoteItem(
             "Discord",
@@ -27,7 +26,7 @@ public partial class ConfigWindow
             githubIssuesUrl,
             "Best for bugs, feature requests, and anything that should be tracked. Also, to check existing issues and WIPs.");
 
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.5f * ImGui.GetTextLineHeight()));
+        Gap(0.5f);
         DrawInterfaceCuesSection();
     }
 
@@ -42,7 +41,7 @@ public partial class ConfigWindow
             ImGui.TextUnformatted(url);
             Ui.SameLineInlineCopyActionButton(url, $"HelpCopy:{name}");
             Ui.SameLineInlineOpenUrlActionButton(url, $"HelpOpen:{name}");
-            ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.25f * ImGui.GetTextLineHeight()));
+            Gap(0.25f);
             ImGui.TextWrapped(description);
         });
     }
@@ -61,7 +60,7 @@ public partial class ConfigWindow
 
         DrawInterfaceCueRow(
             () => DrawCuePreview("Managed", SettingsControls.ManagedControlBackgroundColour, null),
-            "Changing a camel control asks BilingualTooltips to handle related changes as well as the setting, such as refreshing UI or loading data. This usually finishes right away and the colour is just a friendly cue.");
+            "Changing a managed control also makes BilingualTooltips act on it, such as refreshing UI or loading data. This usually finishes right away and the colour is just a friendly cue.");
 
         DrawInterfaceCueRow(
             () => DrawCuePreview("Ordinary", null, null),
@@ -69,7 +68,7 @@ public partial class ConfigWindow
 
         DrawInterfaceCueRow(
             () => DrawCuePreview("Modified", null, SettingsControls.ModifiedInputBorderColour),
-            "Light blue outline indicates the value differs from the plugin default. Right click the control to reset it.");
+            "On controls with a default, a light blue outline means the value differs from it. Right click such a control to reset it.");
     }
 
     private static void DrawInterfaceCueRow(Action drawPreview, string description)

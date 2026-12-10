@@ -1,4 +1,3 @@
-using BilingualTooltips.Assets;
 using Dalamud.Game.Text.SeStringHandling;
 using Dalamud.Game.Text.SeStringHandling.Payloads;
 using Dalamud.Interface.Textures;
@@ -11,6 +10,9 @@ namespace BilingualTooltips.Modules.Fonts;
 
 internal sealed unsafe class NativeTranslationSlot
 {
+    private AtkUnitBase* _addon;
+    private AtkResNode* _node;
+    private byte _fontSize;
     private Texture* _texture;
     private AtkUldPartsList* _parts;
     private AtkUldPart* _part;
@@ -21,16 +23,20 @@ internal sealed unsafe class NativeTranslationSlot
     private int _textureWidth;
     private int _textureHeight;
     private bool _reportedTextureError;
-    public FontBitmap? AppliedFont { get; private set; }
+    private FontBitmap? _appliedFont;
 
+    public bool FontIsCurrent => _appliedFont == BilingualTooltipsPlugin.P.TranslationFonts.GetBitmap(_fontSize);
+
+    // a slot holds one node, callers release the previous one first
     public NativeTranslationNode Create(AtkUnitBase* addon, AtkTextNode* source, uint nodeId, string text, ushort colourKey,
         byte fontSize = 12, byte lineSpacing = 18, float wrapWidth = 0, float maxWidth = 0,
         ushort fixedWidth = 0, ushort fixedHeight = 0, AlignmentType alignment = AlignmentType.TopLeft)
     {
-        AppliedFont = Data.TranslationFonts.GetBitmap(fontSize);
+        _fontSize = fontSize;
+        _appliedFont = BilingualTooltipsPlugin.P.TranslationFonts.GetBitmap(fontSize);
         var needsCjk = FontBitmap.NeedsCjk(text);
         if (!needsCjk) ClearCache();
-        if (needsCjk && AppliedFont is { } bitmap)
+        if (needsCjk && _appliedFont is { } bitmap)
         {
             var colour = ResolveColour(source, colourKey);
             var key = new CacheKey(bitmap, text, fontSize, lineSpacing, wrapWidth, colour, source->EdgeColor.RGBA, source->TextFlags.HasFlag(TextFlags.Edge));
@@ -52,6 +58,8 @@ internal sealed unsafe class NativeTranslationSlot
                 var image = CreateImage(addon, source, nodeId);
                 if (image != null)
                 {
+                    _addon = addon;
+                    _node = (AtkResNode*)image;
                     var scaleX = maxWidth > 0 && _width > maxWidth ? maxWidth / _width : 1f;
                     image->AtkResNode.SetScaleX(scaleX);
                     var alignX = (int)alignment % 3;
@@ -71,6 +79,8 @@ internal sealed unsafe class NativeTranslationSlot
         // game font, also used while the atlas is still building
         var native = AddonNodes.CreateTextNodeFromSourceBefore(addon, source, (AtkResNode*)source, nodeId, lineSpacing, fontSize, updateDrawNodeList: false);
         if (native == null) return default;
+        _addon = addon;
+        _node = (AtkResNode*)native;
         native->AlignmentType = alignment;
         native->SetWidth(wrapWidth > 0 ? (ushort)wrapWidth : (ushort)1024);
         var coloured = new SeString(new UIForegroundPayload(colourKey), new TextPayload(text), new UIForegroundPayload(0));
@@ -87,18 +97,21 @@ internal sealed unsafe class NativeTranslationSlot
         return new NativeTranslationNode((AtkResNode*)native, 0, 0, native->AtkResNode.Height);
     }
 
-    public void Release(AtkUnitBase* addon, uint nodeId, bool clearCache = true)
+    // other instances of the same addon don't have our node
+    public void Release(AtkUnitBase* addon, bool clearCache = true)
     {
-        var node = AddonNodes.FindNodeInNodeList(addon, nodeId);
-        if (node != null)
+        if (_node != null)
         {
-            node->ToggleVisibility(false);
-            if (node->Type == NodeType.Image) ((AtkImageNode*)node)->PartsList = null;
-            AddonNodes.DestroyLinkedNode(addon, node);
+            if (addon != _addon) return;
+            _node->ToggleVisibility(false);
+            if (_node->Type == NodeType.Image) ((AtkImageNode*)_node)->PartsList = null;
+            AddonNodes.DestroyLinkedNode(addon, _node);
+            _node = null;
+            _addon = null;
         }
         FreeImageParts();
         if (clearCache) ClearCache();
-        AppliedFont = null;
+        _appliedFont = null;
     }
 
     private AtkImageNode* CreateImage(AtkUnitBase* addon, AtkTextNode* source, uint nodeId)

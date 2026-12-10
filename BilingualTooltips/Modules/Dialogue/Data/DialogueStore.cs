@@ -16,7 +16,6 @@ public sealed class DialogueStore
         _common = common;
     }
 
-    // null when the installed package has no dialogue
     public static DialogueStore? Load() =>
         PackageFiles.Read(PackagePaths.EntriesFile) is { } entries
             ? new DialogueStore(DialogueCommonShard.Load(entries))
@@ -41,7 +40,7 @@ public sealed class DialogueStore
             {
                 // same source line can have different translations
                 var certain = translated.All(entryId => templateShard.SameTemplate(entryId, translated[0]));
-                return BuildMatch(templateShard, translated[0], inputLanguage, targetLanguage, normalised, "Exact", certain);
+                return BuildMatch(templateShard, translated[0], "Exact", certain);
             }
         }
 
@@ -67,7 +66,7 @@ public sealed class DialogueStore
 
         // a mostly dynamic line fits lots of patterns, the real one may just be missing from the package
         var mostlyLiteral = best.LiteralLength * 2 >= normalised.Length;
-        return BuildMatch(templateShard, best.EntryId, inputLanguage, targetLanguage, normalised, "Pattern", mostlyLiteral && !ambiguous);
+        return BuildMatch(templateShard, best.EntryId, "Pattern", mostlyLiteral && !ambiguous);
     }
 
     // shard cache
@@ -149,52 +148,42 @@ public sealed class DialogueStore
     private DialogueMatch BuildMatch(
         DialogueTemplateShard templateShard,
         int entryId,
-        BttLanguage inputLanguage,
-        BttLanguage targetLanguage,
-        string sourceText,
         string matchKind,
         bool matchIsCertain) =>
         new()
         {
             Key = _common.Keys[entryId],
-            InputLanguage = inputLanguage,
-            TargetLanguage = targetLanguage,
-            SourceText = sourceText,
             TargetTemplate = templateShard.GetTemplate(entryId),
             MatchKind = matchKind,
             // took one branch of a condition, may not be the one the game shows
             IsCertain = matchIsCertain && !templateShard.GuessesBranch(entryId),
         };
 
-    private DialogueMatchShard GetMatchShard(BttLanguage inputLanguage)
+    private DialogueMatchShard GetMatchShard(BttLanguage language) =>
+        GetShard(_matchShards, language, () => PackageFiles.Read(PackagePaths.MatchFile(language)) is { } data
+            ? DialogueMatchShard.Load(data, EntryCount)
+            : DialogueMatchShard.Empty);
+
+    private DialogueTemplateShard GetTemplateShard(BttLanguage language) =>
+        GetShard(_templateShards, language, () => PackageFiles.Read(PackagePaths.TemplateFile(language)) is { } data
+            ? DialogueTemplateShard.Load(data, EntryCount)
+            : DialogueTemplateShard.Empty(EntryCount));
+
+    private T GetShard<T>(Dictionary<BttLanguage, T> shards, BttLanguage language, Func<T> load) where T : class
     {
         lock (_shardLock)
         {
-            if (_matchShards.TryGetValue(inputLanguage, out var loaded))
-                return loaded;
-
-            var shard = PackageFiles.Read(PackagePaths.MatchFile(inputLanguage)) is { } data
-                ? DialogueMatchShard.Load(data, EntryCount)
-                : DialogueMatchShard.Empty;
-            _matchShards[inputLanguage] = shard;
-            Service.Log.Debug($"[DialogueStore] Loaded match shard for {inputLanguage.DisplayName()}");
-            return shard;
+            if (shards.TryGetValue(language, out var loaded)) return loaded;
         }
-    }
 
-    private DialogueTemplateShard GetTemplateShard(BttLanguage language)
-    {
+        var shard = load();
         lock (_shardLock)
         {
-            if (_templateShards.TryGetValue(language, out var loaded))
-                return loaded;
-
-            var shard = PackageFiles.Read(PackagePaths.TemplateFile(language)) is { } data
-                ? DialogueTemplateShard.Load(data, EntryCount)
-                : DialogueTemplateShard.Empty(EntryCount);
-            _templateShards[language] = shard;
-            Service.Log.Debug($"[DialogueStore] Loaded template shard for {language.DisplayName()}");
-            return shard;
+            if (shards.TryGetValue(language, out var loaded)) return loaded;
+            shards[language] = shard;
         }
+
+        Service.Log.Debug($"[DialogueStore] Loaded {typeof(T).Name} for {language.ToPackageCode()}");
+        return shard;
     }
 }

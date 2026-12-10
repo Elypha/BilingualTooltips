@@ -32,8 +32,10 @@ internal static class BilingualTooltipsConfigMigrator
         }
         catch (Exception e)
         {
-            Service.Log.Error(e, "Failed to migrate BilingualTooltips configuration.");
-            Notice.Error("Failed to migrate BilingualTooltips configuration. Check /xllog for details.");
+            var backupPath = $"{mainConfigPath}.unmigrated";
+            File.Move(mainConfigPath, backupPath, true);
+            Service.Log.Error(e, $"Failed to migrate BilingualTooltips configuration, moved it to {backupPath}.");
+            Notice.Error("Failed to migrate BilingualTooltips configuration, settings are reset. Check /xllog for details.");
         }
     }
 

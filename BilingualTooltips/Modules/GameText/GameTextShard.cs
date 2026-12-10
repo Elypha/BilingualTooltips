@@ -14,7 +14,6 @@ internal sealed class GameTextShard
         _texts = texts;
     }
 
-    // a language the package doesn't have
     public static GameTextShard Empty { get; } = new([], []);
 
     public bool HasColumn(string sheet, string field) => _columns.ContainsKey((sheet, field));

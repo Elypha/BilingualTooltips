@@ -75,17 +75,18 @@ public static class BttLookupDisplay
         _ => DisplayId(key),
     };
 
-    public static string BestTitle(IReadOnlyList<BttLookupResolvedLine> lines, string fallback, BttLanguage preferredLanguage = BttLanguage.Off)
+    public static string BestTitle(IReadOnlyList<BttLookupResolvedLine> lines, string fallback, BttLanguage preferredLanguage)
     {
         var line = lines.FirstOrDefault(line => line.Language == preferredLanguage && line.Available && !string.IsNullOrWhiteSpace(line.Text))
             ?? lines.FirstOrDefault(static line => line.Available && !string.IsNullOrWhiteSpace(line.Text));
-        return line == null
-            ? fallback
-            : line.Text
-                .Replace("\r\n", "\n", StringComparison.Ordinal)
-                .Split('\n', 2)[0]
-                .Trim();
+        return line == null ? fallback : FirstLine(line.Text);
     }
+
+    public static string FirstLine(string text) => text
+        .Replace("\r\n", "\n", StringComparison.Ordinal)
+        .Replace('\r', '\n')
+        .Split('\n', 2)[0]
+        .Trim();
 
     public static string TitleForDisplay(BttLookupResolvedItem item, string storedTitle) =>
         item.Key.Kind != BttLookupKind.NpcDialogue && item.Lines.Any(static line => line.Available)

@@ -6,41 +6,30 @@ namespace BilingualTooltips.Windows;
 
 public partial class ConfigWindow
 {
-    private void DrawGeneralTab(float padding)
+    private void DrawGeneralTab()
     {
         var suffix = $"###{Name}[General]";
-        using var layout = BeginSettingsLayout("General", 120f);
+        using var layout = _settingsLayout.Begin("General", 120f);
 
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.4f * padding * ImGui.GetTextLineHeight()));
-        DrawGeneralShowcase(suffix);
+        DrawHistoryShowcase(suffix);
 
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.8f * ImGui.GetTextLineHeight()));
+        SectionGap();
         ImGui.TextColored(Ui.ColourCyan, "Appearance");
 
-        var enableTheme = _plugin.Config.EnableTheme;
-        using var table = BeginConfigTable("##BTTGeneralAppearance", layout);
-        if (table)
-        {
-            SettingsRows.ManagedCheckbox(
-                layout,
-                "Use custom theme",
-                $"{suffix}EnableTheme",
-                ref enableTheme,
-                onChanged: value =>
-                {
-                    _plugin.Config.EnableTheme = value;
-                    _plugin.Config.Save();
-                    if (value)
-                    {
-                        ImGuiThemeLoadCustomOrDefault();
-                    }
-                });
-            ImGuiComponents.HelpMarker(
-                "Enabled: all BilingualTooltips windows use the theme override below. If the override is empty, the bundled plugin theme is used instead.\n" +
-                "Disabled: windows use your current Dalamud theme.");
+        using var table = layout.BeginTable("##BTTGeneralAppearance");
+        if (!table) return;
 
-            DrawCustomThemeRow(layout, suffix);
-        }
+        SettingsRows.ManagedCheckbox(
+            layout,
+            "Use plugin theme",
+            $"{suffix}EnableTheme",
+            ref _plugin.Config.EnableTheme,
+            onChanged: _ => MioConfig.Save());
+        ImGuiComponents.HelpMarker(
+            "Enabled: all BilingualTooltips windows use the plugin theme, the override below or the bundled theme if it's empty.\n" +
+            "Disabled: windows use your current Dalamud theme.");
+
+        DrawCustomThemeRow(layout, suffix);
     }
 
     private void DrawCustomThemeRow(AlignedSettingsLayout.Scope layout, string suffix)
@@ -60,13 +49,13 @@ public partial class ConfigWindow
         if (result.ValueChanged)
         {
             _plugin.Config.CustomTheme = theme;
-            _plugin.Config.Save();
+            MioConfig.Save();
         }
 
         if (result.DeactivatedAfterEdit
             || (result.ValueChanged && hadOverride && string.Equals(theme, DefaultConfig.CustomTheme, StringComparison.Ordinal)))
         {
-            ImGuiThemeLoadCustomOrDefault();
+            _plugin.LoadTheme();
         }
 
         ImGuiComponents.HelpMarker(

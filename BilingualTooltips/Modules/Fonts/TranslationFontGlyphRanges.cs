@@ -1,8 +1,8 @@
-namespace BilingualTooltips.Modules.Dialogue;
+namespace BilingualTooltips.Modules.Fonts;
 
-internal static class DialogueFontGlyphRanges
+internal static class TranslationFontGlyphRanges
 {
-    public static readonly ushort[] Current =
+    public static readonly ushort[] All =
     [
         0x0020, 0x007E, // Basic Latin, printable subset.
         0x00A0, 0x00FF, // Latin-1 Supplement, printable subset.

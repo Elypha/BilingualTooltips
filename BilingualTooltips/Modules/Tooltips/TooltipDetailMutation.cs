@@ -6,7 +6,7 @@ namespace BilingualTooltips.Modules;
 
 sealed unsafe class TooltipDetailMutation
 {
-    private const float DescriptionCaptureScreenYTolerance = 0.5f;
+    private const float PixelTolerance = 0.5f;
 
     private readonly TooltipDetailAddonContract _addonContract;
     private NameLayoutSnapshot? _nameLayoutSnapshot;
@@ -27,44 +27,26 @@ sealed unsafe class TooltipDetailMutation
 
     public void ReleaseName(AtkUnitBase* addon, bool clearCache = true)
     {
-        _name.Release(addon, _addonContract.PluginNameTranslationNodeId, clearCache);
-        if (addon == null)
-        {
-            _nameLayoutSnapshot = null;
-            return;
-        }
+        _name.Release(addon, clearCache);
+        if (addon == null || _nameLayoutSnapshot is not { } snapshot || snapshot.AddonAddress != (nint)addon) return;
 
-        if (_nameLayoutSnapshot is { } snapshot && snapshot.AddonAddress == (nint)addon)
-        {
-            var nameNode = addon->GetTextNodeById(_addonContract.NativeNameNodeId);
-            if (nameNode != null)
-                nameNode->AtkResNode.SetPositionFloat(nameNode->AtkResNode.X, snapshot.NativeNameY);
-        }
+        var nameNode = addon->GetTextNodeById(_addonContract.NativeNameNodeId);
+        if (nameNode != null)
+            nameNode->AtkResNode.SetPositionFloat(nameNode->AtkResNode.X, snapshot.NativeNameY);
 
         _nameLayoutSnapshot = null;
     }
 
     public void ReleaseDescription(AtkUnitBase* addon, bool clearCache = true)
     {
-        _description.Release(addon, _addonContract.PluginDescriptionTranslationNodeId, clearCache);
-        if (addon == null)
-        {
-            _descriptionLayoutSnapshot = null;
-            return;
-        }
+        _description.Release(addon, clearCache);
+        if (addon == null || _descriptionLayoutSnapshot is not { } snapshot || snapshot.AddonAddress != (nint)addon) return;
 
-        if (_descriptionLayoutSnapshot is { } snapshot && snapshot.AddonAddress == (nint)addon)
-            RestoreDescriptionLayout(addon, snapshot);
-
+        RestoreDescriptionLayout(addon, snapshot);
+        var divider = (AtkResNode*)snapshot.Divider;
+        divider->ToggleVisibility(false);
+        AddonNodes.DestroyLinkedNode(addon, divider);
         _descriptionLayoutSnapshot = null;
-
-        var dividerNode = AddonNodes.FindNodeInNodeList(addon, _addonContract.PluginDescriptionTranslationDividerNodeId);
-        if (dividerNode != null)
-        {
-            if (dividerNode->IsVisible()) dividerNode->ToggleVisibility(false);
-
-            AddonNodes.DestroyLinkedNode(addon, dividerNode);
-        }
     }
 
     public void ApplyName(
@@ -75,7 +57,7 @@ sealed unsafe class TooltipDetailMutation
         float nativeOffset,
         float maxLineWidth)
     {
-        if (addon == null || string.IsNullOrEmpty(translation)) return;
+        if (string.IsNullOrEmpty(translation)) return;
 
         var nativeNameNode = addon->GetTextNodeById(_addonContract.NativeNameNodeId);
         if (nativeNameNode == null) return;
@@ -88,7 +70,7 @@ sealed unsafe class TooltipDetailMutation
         var translationNode = _name.Create(
             addon,
             nativeNameNode,
-            _addonContract.PluginNameTranslationNodeId,
+            PluginNodeIds.NameTranslation,
             translation,
             colourKey,
             maxWidth: maxLineWidth);
@@ -108,21 +90,18 @@ sealed unsafe class TooltipDetailMutation
         float dividerGapBefore,
         float dividerGapAfter)
     {
-        if (addon == null || string.IsNullOrEmpty(translation)) return;
+        if (string.IsNullOrEmpty(translation)) return;
 
         var descriptionNode = addon->GetTextNodeById(_addonContract.NativeDescriptionNodeId);
         if (descriptionNode == null) return;
 
-        var dividerSourceNode = GetDescriptionDividerNode(
-            descriptionNode,
-            _addonContract.NativeDescriptionDividerNodeId);
+        var dividerSourceNode = GetDescriptionDividerNode(descriptionNode);
         if (dividerSourceNode == null) return;
 
-        var snapshot = CaptureDescriptionLayout(addon, descriptionNode, dividerSourceNode);
         var translationNode = _description.Create(
             addon,
             descriptionNode,
-            _addonContract.PluginDescriptionTranslationNodeId,
+            PluginNodeIds.DescriptionTranslation,
             translation,
             colourKey,
             descriptionNode->FontSize,
@@ -130,18 +109,20 @@ sealed unsafe class TooltipDetailMutation
             wrapWidth: descriptionNode->AtkResNode.Width);
         if (translationNode.Node == null) return;
 
-        var dividerNode = CreateTooltipDividerNode(
+        var dividerNode = AddonNodes.CreateNineGridNodeFromSourceBefore(
             addon,
             dividerSourceNode,
             (AtkResNode*)descriptionNode,
-            _addonContract.PluginDescriptionTranslationDividerNodeId,
+            PluginNodeIds.DescriptionDivider,
             updateDrawNodeList: false);
         if (dividerNode == null)
         {
-            _description.Release(addon, _addonContract.PluginDescriptionTranslationNodeId);
+            _description.Release(addon);
             return;
         }
 
+        var dividerResNode = (AtkResNode*)dividerNode;
+        var snapshot = CaptureDescriptionLayout(addon, descriptionNode, dividerSourceNode, dividerResNode);
         translationNode.SetPosition(descriptionNode->AtkResNode.X, snapshot.DescriptionY);
 
         var dividerGap = MathF.Max(0f, descriptionNode->AtkResNode.Y - (dividerSourceNode->AtkResNode.Y + GetScaledHeight((AtkResNode*)dividerSourceNode)));
@@ -149,7 +130,6 @@ sealed unsafe class TooltipDetailMutation
             + translationNode.Height
             + dividerGapBefore
             + dividerGap;
-        var dividerResNode = (AtkResNode*)dividerNode;
         dividerResNode->SetPositionFloat(dividerSourceNode->AtkResNode.X, dividerY);
 
         var shift = dividerY
@@ -165,19 +145,15 @@ sealed unsafe class TooltipDetailMutation
         AddonNodes.UpdateDrawNodeList(addon);
     }
 
-    private static AtkNineGridNode* GetDescriptionDividerNode(
-        AtkTextNode* descriptionNode,
-        uint dividerNodeId)
+    // the native divider sits right before the description, absent on tooltips without one
+    private AtkNineGridNode* GetDescriptionDividerNode(AtkTextNode* descriptionNode)
     {
-        if (descriptionNode == null || dividerNodeId == 0) return null;
-
         var descriptionResNode = (AtkResNode*)descriptionNode;
         var dividerNode = descriptionResNode->PrevSiblingNode;
         if (dividerNode == null
-            || dividerNode->NodeId != dividerNodeId
+            || dividerNode->NodeId != _addonContract.NativeDescriptionDividerNodeId
             || dividerNode->Type != NodeType.NineGrid
             || dividerNode->ParentNode != descriptionResNode->ParentNode
-            || dividerNode->NextSiblingNode != descriptionResNode
             || !dividerNode->IsVisible())
         {
             return null;
@@ -186,35 +162,23 @@ sealed unsafe class TooltipDetailMutation
         return (AtkNineGridNode*)dividerNode;
     }
 
-    private static AtkNineGridNode* CreateTooltipDividerNode(
-        AtkUnitBase* addon,
-        AtkNineGridNode* sourceNode,
-        AtkResNode* insertNode,
-        uint nodeId,
-        bool updateDrawNodeList = true) =>
-        AddonNodes.CreateNineGridNodeFromSourceBefore(addon, sourceNode, insertNode, nodeId, updateDrawNodeList);
-
-    private DescriptionLayoutSnapshot CaptureDescriptionLayout(
+    private static DescriptionLayoutSnapshot CaptureDescriptionLayout(
         AtkUnitBase* addon,
         AtkTextNode* descriptionNode,
-        AtkNineGridNode* dividerSourceNode)
+        AtkNineGridNode* dividerSourceNode,
+        AtkResNode* divider)
     {
-        var windowHeight = addon->WindowNode == null
-            ? (ushort?)null
-            : addon->WindowNode->AtkResNode.Height;
-        var windowBackground = GetWindowBackground(addon);
-        var windowBackgroundHeight = windowBackground == null
-            ? (ushort?)null
-            : windowBackground->Height;
-        var descriptionY = descriptionNode->AtkResNode.Y;
-        var captureBoundaryScreenY = GetComputedScreenY((AtkResNode*)dividerSourceNode);
+        var windowHeight = addon->WindowNode == null ? 0 : addon->WindowNode->AtkResNode.Height;
+        var addonScaledHeight = addon->GetScaledHeight(true);
         var snapshot = new DescriptionLayoutSnapshot(
             (nint)addon,
+            (nint)divider,
             addon->Y,
-            addon->GetScaledHeight(true),
-            descriptionY,
-            windowHeight,
-            windowBackgroundHeight);
+            addonScaledHeight,
+            // screen pixels per unit of window height
+            windowHeight > 0 ? addonScaledHeight / windowHeight : MathF.Max(0f, addon->GetScale()),
+            descriptionNode->AtkResNode.Y);
+        var boundaryY = GetUnscaledY((AtkResNode*)dividerSourceNode);
         var candidates = new List<nint>();
         var candidateAddresses = new HashSet<nint>();
 
@@ -222,14 +186,11 @@ sealed unsafe class TooltipDetailMutation
         {
             var node = addon->UldManager.NodeList[i];
             if (node == null
-                || ShouldSkipDescriptionCaptureNode(node, descriptionNode, dividerSourceNode)
+                || node == (AtkResNode*)dividerSourceNode
+                || IsDescriptionInsertionContainer(node, descriptionNode)
                 || IsPluginNode(node)
-                || !node->IsVisible())
-            {
-                continue;
-            }
-
-            if (GetComputedScreenY(node) + DescriptionCaptureScreenYTolerance < captureBoundaryScreenY)
+                || !node->IsVisible()
+                || GetUnscaledY(node) + PixelTolerance < boundaryY)
             {
                 continue;
             }
@@ -241,29 +202,18 @@ sealed unsafe class TooltipDetailMutation
 
         foreach (var candidate in candidates)
         {
-            var node = (AtkResNode*)candidate;
-            if (HasCapturedAncestor(node, candidateAddresses)) continue;
-
-            snapshot.Nodes.Add(candidate);
+            if (!HasCapturedAncestor((AtkResNode*)candidate, candidateAddresses)) snapshot.Nodes.Add(candidate);
         }
 
         return snapshot;
     }
 
-    private static bool ShouldSkipDescriptionCaptureNode(AtkResNode* node, AtkTextNode* descriptionNode, AtkNineGridNode* dividerSourceNode) =>
-        node == (AtkResNode*)dividerSourceNode || IsDescriptionInsertionContainer(node, descriptionNode);
-
+    // moving a container of the description would also move what we insert into it
     private static bool IsDescriptionInsertionContainer(AtkResNode* node, AtkTextNode* descriptionNode)
     {
-        // Moving this container would also move the plugin-owned siblings inserted inside
-        var current = descriptionNode->AtkResNode.ParentNode;
-        var depth = 0;
-        while (current != null && depth < 32)
+        for (var current = descriptionNode->AtkResNode.ParentNode; current != null; current = current->ParentNode)
         {
             if (current == node) return true;
-
-            current = current->ParentNode;
-            depth++;
         }
 
         return false;
@@ -271,52 +221,46 @@ sealed unsafe class TooltipDetailMutation
 
     private static void ApplyDescriptionLayout(AtkUnitBase* addon, DescriptionLayoutSnapshot snapshot, float shift)
     {
-        if ((nint)addon != snapshot.AddonAddress) return;
-
         snapshot.Shift = shift;
         foreach (var address in snapshot.Nodes)
         {
             var node = (AtkResNode*)address;
-            if (node == null) continue;
-
             node->SetPositionFloat(node->X, node->Y + shift);
         }
 
         snapshot.HeightDelta = (ushort)MathF.Ceiling(MathF.Max(0f, shift));
-        if (snapshot.WindowHeight.HasValue && addon->WindowNode != null)
+        if (addon->WindowNode != null)
         {
             addon->WindowNode->AtkResNode.SetHeight((ushort)(addon->WindowNode->AtkResNode.Height + snapshot.HeightDelta));
         }
 
         var windowBackground = GetWindowBackground(addon);
-        if (snapshot.WindowBackgroundHeight.HasValue && windowBackground != null)
+        if (windowBackground != null)
         {
             windowBackground->SetHeight((ushort)(windowBackground->Height + snapshot.HeightDelta));
         }
 
-        ClampAddonBottomToViewport(addon, snapshot, snapshot.HeightDelta);
+        ClampAddonBottomToViewport(addon, snapshot);
         snapshot.AddonYDelta = addon->Y - snapshot.AddonY;
     }
 
-    // thought the game relays out the whole tooltip on every refresh, but it doesn't (e.g. cooldown ticks),
-    // so only undo our own offsets here, writing back saved values would count other plugins' lines twice
+    // only undo our own offsets. a refresh doesn't relayout the whole tooltip (e.g. cooldown ticks),
+    // so writing back saved values would count other plugins' lines twice
     private static void RestoreDescriptionLayout(AtkUnitBase* addon, DescriptionLayoutSnapshot snapshot)
     {
         foreach (var address in snapshot.Nodes)
         {
             var node = (AtkResNode*)address;
-            if (node == null) continue;
-
             node->SetPositionFloat(node->X, node->Y - snapshot.Shift);
         }
 
-        if (snapshot.WindowHeight.HasValue && addon->WindowNode != null)
+        if (addon->WindowNode != null)
         {
             addon->WindowNode->AtkResNode.SetHeight((ushort)(addon->WindowNode->AtkResNode.Height - snapshot.HeightDelta));
         }
 
         var windowBackground = GetWindowBackground(addon);
-        if (snapshot.WindowBackgroundHeight.HasValue && windowBackground != null)
+        if (windowBackground != null)
         {
             windowBackground->SetHeight((ushort)(windowBackground->Height - snapshot.HeightDelta));
         }
@@ -329,60 +273,44 @@ sealed unsafe class TooltipDetailMutation
             ? null
             : addon->WindowNode->Component->UldManager.SearchNodeById(2);
 
-    private bool IsPluginNode(AtkResNode* node) =>
-        node->NodeId == _addonContract.PluginNameTranslationNodeId
-        || node->NodeId == _addonContract.PluginDescriptionTranslationNodeId
-        || node->NodeId == _addonContract.PluginDescriptionTranslationDividerNodeId;
+    private static bool IsPluginNode(AtkResNode* node) =>
+        node->NodeId is PluginNodeIds.NameTranslation or PluginNodeIds.DescriptionTranslation or PluginNodeIds.DescriptionDivider;
 
     private static bool HasCapturedAncestor(AtkResNode* node, HashSet<nint> capturedAddresses)
     {
-        var parent = node->ParentNode;
-        while (parent != null)
+        for (var parent = node->ParentNode; parent != null; parent = parent->ParentNode)
         {
             if (capturedAddresses.Contains((nint)parent)) return true;
-
-            parent = parent->ParentNode;
         }
 
         return false;
     }
 
-    private static float GetScaledHeight(AtkResNode* node) =>
-        node == null
-            ? 0f
-            : node->Height * MathF.Max(0f, node->ScaleY);
+    private static float GetScaledHeight(AtkResNode* node) => node->Height * MathF.Max(0f, node->ScaleY);
 
-    private static float GetComputedScreenY(AtkResNode* node)
+    // y within the addon, scales ignored, only used to compare nodes
+    private static float GetUnscaledY(AtkResNode* node)
     {
-        var screenY = 0f;
-        var current = node;
-        var depth = 0;
-        while (current != null && depth < 32)
+        var y = 0f;
+        for (var current = node; current != null; current = current->ParentNode)
         {
-            screenY += current->Y;
-            current = current->ParentNode;
-            depth++;
+            y += current->Y;
         }
 
-        return screenY;
+        return y;
     }
 
-    private static void ClampAddonBottomToViewport(
-        AtkUnitBase* addon,
-        DescriptionLayoutSnapshot snapshot,
-        ushort heightDelta)
+    private static void ClampAddonBottomToViewport(AtkUnitBase* addon, DescriptionLayoutSnapshot snapshot)
     {
         var viewportHeight = ImGui.GetIO().DisplaySize.Y;
         if (viewportHeight <= 0f) return;
 
         var originalBottom = snapshot.AddonY + snapshot.AddonScaledHeight;
         var currentBottom = addon->Y + addon->GetScaledHeight(true);
-        if (heightDelta > 0 && currentBottom <= originalBottom + DescriptionCaptureScreenYTolerance)
+        // the scaled height may not include the new height yet
+        if (snapshot.HeightDelta > 0 && currentBottom <= originalBottom + PixelTolerance)
         {
-            var addonScale = snapshot.WindowHeight is > 0
-                ? snapshot.AddonScaledHeight / snapshot.WindowHeight.Value
-                : MathF.Max(0f, addon->GetScale());
-            currentBottom = originalBottom + (heightDelta * MathF.Max(0f, addonScale));
+            currentBottom = originalBottom + (snapshot.HeightDelta * snapshot.AddonScale);
         }
 
         var overflow = currentBottom - viewportHeight;
@@ -394,30 +322,20 @@ sealed unsafe class TooltipDetailMutation
 
     private sealed record NameLayoutSnapshot(nint AddonAddress, float NativeNameY);
 
-    private sealed class DescriptionLayoutSnapshot
+    private sealed class DescriptionLayoutSnapshot(
+        nint addonAddress,
+        nint divider,
+        short addonY,
+        float addonScaledHeight,
+        float addonScale,
+        float descriptionY)
     {
-        public DescriptionLayoutSnapshot(
-            nint addonAddress,
-            short addonY,
-            float addonScaledHeight,
-            float descriptionY,
-            ushort? windowHeight,
-            ushort? windowBackgroundHeight)
-        {
-            AddonAddress = addonAddress;
-            AddonY = addonY;
-            AddonScaledHeight = addonScaledHeight;
-            DescriptionY = descriptionY;
-            WindowHeight = windowHeight;
-            WindowBackgroundHeight = windowBackgroundHeight;
-        }
-
-        public nint AddonAddress { get; }
-        public short AddonY { get; }
-        public float AddonScaledHeight { get; }
-        public float DescriptionY { get; }
-        public ushort? WindowHeight { get; }
-        public ushort? WindowBackgroundHeight { get; }
+        public nint AddonAddress { get; } = addonAddress;
+        public nint Divider { get; } = divider;
+        public short AddonY { get; } = addonY;
+        public float AddonScaledHeight { get; } = addonScaledHeight;
+        public float AddonScale { get; } = addonScale;
+        public float DescriptionY { get; } = descriptionY;
         public List<nint> Nodes { get; } = [];
         public float Shift { get; set; }
         public ushort HeightDelta { get; set; }

@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.IO;
-using BilingualTooltips.Modules.Dialogue;
 using Dalamud;
 using Dalamud.Interface.GameFonts;
 using Dalamud.Interface.ManagedFontAtlas;
@@ -12,13 +11,13 @@ namespace BilingualTooltips.Modules.Fonts;
 internal sealed class TranslationFonts : IDisposable
 {
     private const float SmallNativeFontGamma = 1.9f;
+    private static readonly byte[] NativeSizes = [12, 14];
     private readonly object _buildLock = new();
     private readonly Lazy<float> _lineHeightPerEm;
-    private readonly IFontHandle _native12;
-    private readonly IFontHandle _native14;
+    private readonly IFontHandle[] _nativeHandles;
+    private readonly FontBitmap?[] _bitmaps = new FontBitmap?[NativeSizes.Length];
     private bool _disposed;
-    private FontBitmap? _bitmap12;
-    private FontBitmap? _bitmap14;
+    private bool _reportedUnsupportedSize;
 
     [PluginService] private IDalamudAssetManager Assets { get; set; } = null!;
 
@@ -32,18 +31,22 @@ internal sealed class TranslationFonts : IDisposable
         });
         Body = CreateUi(20f);
         Ui = CreateUi(UiBuilder.DefaultFontSizePx);
-        _native12 = CreateNative(12);
-        _native14 = CreateNative(14);
+        _nativeHandles = [.. Enumerable.Range(0, NativeSizes.Length).Select(CreateNative)];
     }
 
     public IFontHandle Body { get; }
     public IFontHandle Ui { get; }
-    public FontBitmap? GetBitmap(byte nativeSize) => nativeSize switch
+
+    // null while the atlas is still building
+    public FontBitmap? GetBitmap(byte nativeSize)
     {
-        12 => Volatile.Read(ref _bitmap12),
-        14 => Volatile.Read(ref _bitmap14),
-        _ => null,
-    };
+        var index = Array.IndexOf(NativeSizes, nativeSize);
+        if (index >= 0) return Volatile.Read(ref _bitmaps[index]);
+
+        if (!_reportedUnsupportedSize) Service.Log.Warning($"[Fonts] No bitmap for game font size {nativeSize}, translations there use the game font");
+        _reportedUnsupportedSize = true;
+        return null;
+    }
 
     private unsafe IFontHandle CreateUi(float size) =>
         Service.PluginInterface.UiBuilder.FontAtlas.NewDelegateFontHandle(toolkit => toolkit.OnPreBuild(preBuild =>
@@ -52,9 +55,10 @@ internal sealed class TranslationFonts : IDisposable
             preBuild.RegisterPostBuild(() => AddFormattingGlyph(font));
         }));
 
-    private IFontHandle CreateNative(byte nativeSize) =>
+    private IFontHandle CreateNative(int index) =>
         Service.PluginInterface.UiBuilder.FontAtlas.NewDelegateFontHandle(toolkit => toolkit.OnPreBuild(preBuild =>
         {
+            var nativeSize = NativeSizes[index];
             var nativeFont = new FdtReader(Service.Data.GetFile($"common/font/AXIS_{nativeSize}.fdt")!.Data);
             // SizePx is line height not em size, convert it so cjk glyphs match the game font size
             var font = AddFont(preBuild, nativeSize * _lineHeightPerEm.Value, nativeSize);
@@ -66,8 +70,7 @@ internal sealed class TranslationFonts : IDisposable
                 lock (_buildLock)
                 {
                     if (_disposed) return;
-                    if (nativeSize == 12) Volatile.Write(ref _bitmap12, bitmap);
-                    else Volatile.Write(ref _bitmap14, bitmap);
+                    Volatile.Write(ref _bitmaps[index], bitmap);
                 }
             });
         }));
@@ -77,7 +80,7 @@ internal sealed class TranslationFonts : IDisposable
         var config = new SafeFontConfig
         {
             SizePx = size,
-            GlyphRanges = DialogueFontGlyphRanges.Current,
+            GlyphRanges = TranslationFontGlyphRanges.All,
         };
         // 12px looks too thin next to the game font, 14px is ok
         if (nativeSize == 12) config.RasterizerGamma = SmallNativeFontGamma;
@@ -131,11 +134,9 @@ internal sealed class TranslationFonts : IDisposable
         lock (_buildLock)
         {
             _disposed = true;
-            Volatile.Write(ref _bitmap12, null);
-            Volatile.Write(ref _bitmap14, null);
+            Array.Clear(_bitmaps);
         }
-        _native14.Dispose();
-        _native12.Dispose();
+        foreach (var handle in _nativeHandles) handle.Dispose();
         Ui.Dispose();
         Body.Dispose();
     }

@@ -11,7 +11,6 @@ internal static class PackageFiles
         return File.Exists(path) ? PackageInfo.Parse(File.ReadAllText(path)) : null;
     }
 
-    // null when the installed package doesn't have the file
     public static byte[]? Read(string relativePath)
     {
         var path = PackagePaths.Resolve(PackagePaths.Active, PackagePaths.Installed(relativePath));

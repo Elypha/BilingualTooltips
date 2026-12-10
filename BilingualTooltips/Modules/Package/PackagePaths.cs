@@ -6,7 +6,7 @@ internal static class PackagePaths
 {
     public const string EntriesFile = "dialogue/entries.bttbin";
 
-    // old name from when it only had dialogue, renaming would leave the old folder behind
+    // old name from when it only had dialogue
     public static string Root => Path.Combine(Service.PluginInterface.GetPluginConfigDirectory(), "DialoguePackage");
     public static string Active => Path.Combine(Root, "active");
     public static string Previous => Path.Combine(Root, "previous");
@@ -20,7 +20,6 @@ internal static class PackagePaths
     public static string MatchFile(BttLanguage language) => $"dialogue/match/{language.ToPackageCode()}.bttbin";
     public static string TextsFile(BttLanguage language) => $"texts/{language.ToPackageCode()}.bttbin";
 
-    // installed files are each compressed on their own
     public static string Installed(string relativePath) => relativePath + ".zst";
 
     // paths come from the pointer and the archive, keep them inside the directory

@@ -53,11 +53,9 @@ public class BilingualTooltipsConfig : IMioConfig
 
     // game ui
     // --------------------------------
+    // GameUiName* is the duty finder, cosmic missions have their own below
     public BttLanguage GameUiNameLanguage = BttLanguage.Japanese;
-    public BttLanguage GameUiDescriptionLanguage = BttLanguage.Japanese;
-
     public int GameUiNameColourKey = 11;
-    public int GameUiDescriptionColourKey = 11;
     public float OffsetGameUiNameNative = -1.5f;
     public float OffsetGameUiNameTranslation = 7.0f;
 

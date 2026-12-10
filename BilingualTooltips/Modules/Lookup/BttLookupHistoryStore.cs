@@ -19,9 +19,11 @@ public sealed class BttLookupHistoryStore
     private readonly Lock _lock = new();
     private readonly string _path;
     private readonly List<BttLookupHistoryEntry> _entries = [];
+    private BttLookupHistoryEntry[]? _snapshot;
     private bool _dirty;
-    private bool _saveFailed;
     private DateTimeOffset _saveDueAt;
+    private Task _pendingWrite = Task.CompletedTask;
+    private volatile bool _writeFailed;
 
     public BttLookupHistoryStore()
     {
@@ -31,43 +33,31 @@ public sealed class BttLookupHistoryStore
 
     private void Load()
     {
-        lock (_lock)
+        if (!File.Exists(_path)) return;
+
+        try
         {
-            _entries.Clear();
-            _dirty = false;
-            if (!File.Exists(_path)) return;
+            var loaded = JsonSerializer.Deserialize<List<BttLookupHistoryEntry>>(File.ReadAllText(_path), JsonOptions);
+            if (loaded == null) return;
 
-            try
-            {
-                var loaded = JsonSerializer.Deserialize<List<BttLookupHistoryEntry>>(File.ReadAllText(_path), JsonOptions);
-                if (loaded == null) return;
-
-                _entries.AddRange(loaded
-                    .Where(static entry => entry.Key.IsValid && !string.IsNullOrWhiteSpace(entry.DisplayName))
-                    .OrderByDescending(static entry => entry.LastSeenAt));
-            }
-            catch (Exception ex)
-            {
-                Service.Log.Warning(ex, "[LookupHistory] Failed to load lookup history");
-            }
+            _entries.AddRange(loaded
+                .Where(static entry => entry.Key.IsValid && !string.IsNullOrWhiteSpace(entry.DisplayName))
+                .OrderByDescending(static entry => entry.LastSeenAt));
+        }
+        catch (Exception ex)
+        {
+            Service.Log.Warning(ex, "[LookupHistory] Failed to load lookup history");
         }
     }
 
+    // newest first
     public IReadOnlyList<BttLookupHistoryEntry> Entries
     {
         get
         {
             lock (_lock)
             {
-                return _entries
-                    .Select(static entry => new BttLookupHistoryEntry
-                    {
-                        Key = entry.Key,
-                        DisplayName = entry.DisplayName,
-                        LastSeenAt = entry.LastSeenAt,
-                        Count = entry.Count,
-                    })
-                    .ToArray();
+                return _snapshot ??= _entries.ToArray();
             }
         }
     }
@@ -76,72 +66,42 @@ public sealed class BttLookupHistoryStore
     {
         if (!key.IsValid) return;
 
-        displayName = NormaliseDisplayName(displayName);
+        displayName = BttLookupDisplay.FirstLine(displayName);
         if (string.IsNullOrWhiteSpace(displayName)) return;
 
         lock (_lock)
         {
             var now = DateTimeOffset.UtcNow;
-            var existingIndex = _entries.FindIndex(entry => entry.Key == key);
-            switch (existingIndex)
+            var index = _entries.FindIndex(entry => entry.Key == key);
+            var count = 1;
+            if (index >= 0)
             {
-                case 0:
-                {
-                    var existing = _entries[0];
-                    existing.LastSeenAt = now;
-                    existing.Count++;
-                    existing.DisplayName = displayName;
-                    ScheduleSaveCore(now);
-                    return;
-                }
-                case >= 0:
-                {
-                    var existing = _entries[existingIndex];
-                    existing.LastSeenAt = now;
-                    existing.Count++;
-                    existing.DisplayName = displayName;
-                    _entries.RemoveAt(existingIndex);
-                    _entries.Insert(0, existing);
-                    break;
-                }
-                default:
-                    _entries.Insert(0, new BttLookupHistoryEntry
-                    {
-                        Key = key,
-                        DisplayName = displayName,
-                        LastSeenAt = now,
-                        Count = 1,
-                    });
-                    break;
+                count += _entries[index].Count;
+                _entries.RemoveAt(index);
             }
 
-            PruneCore(limit);
-            ScheduleSaveCore(now);
+            _entries.Insert(0, new BttLookupHistoryEntry
+            {
+                Key = key,
+                DisplayName = displayName,
+                LastSeenAt = now,
+                Count = count,
+            });
+            PruneLocked(limit);
+            ChangedLocked();
+            _saveDueAt = now + SaveDebounce;
         }
     }
-
-    private static string NormaliseDisplayName(string displayName) => displayName
-        .Replace("\r\n", "\n", StringComparison.Ordinal)
-        .Replace('\r', '\n')
-        .Split('\n', 2)[0]
-        .Trim();
 
     public void Prune(int limit)
     {
         lock (_lock)
         {
-            if (!PruneCore(limit)) return;
+            if (!PruneLocked(limit)) return;
 
-            SaveNowCore();
+            ChangedLocked();
+            SaveLocked();
         }
-    }
-
-    private bool PruneCore(int limit)
-    {
-        if (_entries.Count <= limit) return false;
-
-        _entries.RemoveRange(limit, _entries.Count - limit);
-        return true;
     }
 
     public void Clear()
@@ -149,7 +109,8 @@ public sealed class BttLookupHistoryStore
         lock (_lock)
         {
             _entries.Clear();
-            SaveNowCore();
+            ChangedLocked();
+            SaveLocked();
         }
     }
 
@@ -157,44 +118,63 @@ public sealed class BttLookupHistoryStore
     {
         lock (_lock)
         {
-            if (!_dirty || DateTimeOffset.UtcNow < _saveDueAt) return;
-
-            SaveNowCore();
+            if (_dirty && DateTimeOffset.UtcNow >= _saveDueAt) SaveLocked();
         }
     }
 
     public void Flush()
     {
+        Task pendingWrite;
         lock (_lock)
         {
-            if (_dirty) SaveNowCore();
+            if (_dirty) SaveLocked();
+            pendingWrite = _pendingWrite;
         }
+
+        pendingWrite.Wait();
     }
 
-    private void ScheduleSaveCore(DateTimeOffset now)
+    private bool PruneLocked(int limit)
     {
+        if (_entries.Count <= limit) return false;
+
+        _entries.RemoveRange(limit, _entries.Count - limit);
+        return true;
+    }
+
+    private void ChangedLocked()
+    {
+        _snapshot = null;
         _dirty = true;
-        _saveDueAt = now + SaveDebounce;
     }
 
-    private void SaveNowCore()
+    // written off the game thread one at a time, so the last write has the latest entries
+    private void SaveLocked()
     {
-        SaveCore();
+        var json = JsonSerializer.Serialize(_entries, JsonOptions);
         _dirty = false;
+        _pendingWrite = _pendingWrite.ContinueWith(_ => Write(json), TaskScheduler.Default);
     }
 
-    private void SaveCore()
+    private void Write(string json)
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_path) ?? "");
-            File.WriteAllText(_path, JsonSerializer.Serialize(_entries, JsonOptions));
-            _saveFailed = false;
+            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            var tempPath = $"{_path}.new";
+            File.WriteAllText(tempPath, json);
+            File.Move(tempPath, _path, true);
+            _writeFailed = false;
         }
         catch (Exception ex)
         {
-            if (!_saveFailed) Service.Log.Warning(ex, "[LookupHistory] Failed to save lookup history");
-            _saveFailed = true;
+            if (!_writeFailed) Service.Log.Warning(ex, "[LookupHistory] Failed to save lookup history, will retry");
+            _writeFailed = true;
+            lock (_lock)
+            {
+                _dirty = true;
+                _saveDueAt = DateTimeOffset.UtcNow + SaveDebounce;
+            }
         }
     }
 }

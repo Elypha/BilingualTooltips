@@ -9,23 +9,22 @@ public partial class ConfigWindow
 {
     private readonly HotkeyEditor _lookupHistoryHotkeyEditor = new();
 
-    private void DrawHistoryTab(float padding)
+    private void DrawHistoryTab()
     {
         var suffix = $"###{Name}[History]";
-        using var layout = BeginSettingsLayout("History", 145f);
+        using var layout = _settingsLayout.Begin("History", 145f);
 
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.4f * padding * ImGui.GetTextLineHeight()));
         DrawLookupHistorySettings(suffix, layout);
 
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (0.8f * ImGui.GetTextLineHeight()));
-        DrawLookupHistoryShowcaseSettings(suffix, layout);
+        SectionGap();
+        DrawHistoryShowcaseSettings(suffix, layout);
     }
 
     private void DrawLookupHistorySettings(string suffix, AlignedSettingsLayout.Scope layout)
     {
         ImGui.TextColored(Ui.ColourCyan, "Lookup history");
 
-        using var table = BeginConfigTable("##BTTLookupHistory", layout);
+        using var table = layout.BeginTable("##BTTLookupHistory");
         if (!table) return;
 
         SettingsRows.ManagedCheckbox(
@@ -33,15 +32,11 @@ public partial class ConfigWindow
             "Enable",
             $"{suffix}LookupHistoryEnabled",
             ref _plugin.Config.LookupHistoryEnabled,
-            onChanged: _ =>
-            {
-                _plugin.Config.Save();
-                RefreshGeneralShowcase(force: true);
-            });
+            onChanged: _ => MioConfig.Save());
 
         DrawLookupHistoryActionsRow(suffix, layout);
 
-        SettingsRows.DefaultedInputInt(
+        var limit = SettingsRows.DefaultedInputInt(
             layout,
             "Max entries",
             $"{suffix}LookupHistoryLimit",
@@ -54,9 +49,12 @@ public partial class ConfigWindow
                     _plugin.Config.LookupHistoryLimit,
                     BilingualTooltipsConfig.LookupHistoryLimitMin,
                     BilingualTooltipsConfig.LookupHistoryLimitMax);
-                _plugin.LookupHistory.Prune(_plugin.Config.LookupHistoryLimit);
-                _plugin.Config.Save();
+                MioConfig.Save();
             });
+        if (limit.DeactivatedAfterEdit || limit.Reset)
+        {
+            _plugin.LookupHistory.Prune(_plugin.Config.LookupHistoryLimit);
+        }
 
         layout.BeginRow("Sources", Ui.ColourWhiteDim);
         DrawLookupHistorySourceCheckbox(BttLookupHistorySource.Item, suffix);
@@ -76,7 +74,8 @@ public partial class ConfigWindow
             $"{suffix}LookupHistoryHotkey",
             ref _plugin.Config.LookupHistoryHotkey,
             "Toggles the lookup history window and refreshes the selected entry.",
-            onChanged: MioConfig.Save);
+            onChanged: MioConfig.Save,
+            managed: false);
     }
 
     private void DrawLookupHistoryActionsRow(string suffix, AlignedSettingsLayout.Scope layout)
@@ -91,34 +90,24 @@ public partial class ConfigWindow
         if (ImGui.Button($"Clear history{suffix}ClearHistory"))
         {
             _plugin.LookupHistory.Clear();
-            RefreshGeneralShowcase(force: true);
         }
     }
 
-    private void DrawLookupHistoryShowcaseSettings(string suffix, AlignedSettingsLayout.Scope layout)
+    private void DrawHistoryShowcaseSettings(string suffix, AlignedSettingsLayout.Scope layout)
     {
-        ImGui.TextColored(Ui.ColourCyan, "General showcase");
+        ImGui.TextColored(Ui.ColourCyan, "History showcase");
 
-        using var table = BeginConfigTable("##BTTLookupHistoryShowcase", layout);
+        using var table = layout.BeginTable("##BTTLookupHistoryShowcase");
         if (!table) return;
 
-        if (!_plugin.Config.LookupHistoryEnabled)
-        {
-            ImGui.BeginDisabled();
-        }
-
+        using var disabled = ImRaii.Disabled(!_plugin.Config.LookupHistoryEnabled);
         SettingsRows.DefaultedCheckbox(
             layout,
-            "Show on General",
+            "Show on General tab",
             $"{suffix}LookupHistoryShowcaseEnabled",
             ref _plugin.Config.LookupHistoryShowcaseEnabled,
             DefaultConfig.LookupHistoryShowcaseEnabled,
             onChanged: MioConfig.Save);
-
-        if (!_plugin.Config.LookupHistoryEnabled)
-        {
-            ImGui.EndDisabled();
-        }
     }
 
     private void DrawLookupHistorySourceCheckbox(BttLookupHistorySource source, string suffix)
@@ -137,6 +126,6 @@ public partial class ConfigWindow
             _plugin.Config.LookupHistorySources &= ~source;
         }
 
-        _plugin.Config.Save();
+        MioConfig.Save();
     }
 }
