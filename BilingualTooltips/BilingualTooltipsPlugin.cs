@@ -1,6 +1,5 @@
 #pragma warning disable CS8618
 
-using System.Runtime.InteropServices;
 using BilingualTooltips.Assets;
 using BilingualTooltips.Configuration;
 using BilingualTooltips.Modules;
@@ -55,9 +54,9 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
     public DialogueTranslationWindow DialogueTranslationWindow { get; init; }
     public WindowSystem WindowSystem = new("BilingualTooltips");
 
-    private bool _lookupHistoryHotkeyIdle = true;
-    private bool _searchHotkeyIdle = true;
-    private bool _dialogueOverlayHotkeyIdle = true;
+    private readonly Shortcut _lookupHistoryShortcut = new();
+    private readonly Shortcut _searchShortcut = new();
+    private readonly Shortcut _dialogueOverlayShortcut = new();
 
     public BilingualTooltipsPlugin(IDalamudPluginInterface pluginInterface)
     {
@@ -248,65 +247,21 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
         DialogueHandler.OnFrameUpdate();
         GameTextIpc.OnFrameUpdate();
 
-        ProcessShortcut(
+        _lookupHistoryShortcut.Update(
             Config.LookupHistoryHotkeyEnabled,
             Config.LookupHistoryHotkey,
-            ref _lookupHistoryHotkeyIdle,
+            WindowSystem,
             LookupHistoryWindow.Toggle);
-        ProcessShortcut(
+        _searchShortcut.Update(
             Config.SearchHotkeyEnabled,
             Config.SearchHotkey,
-            ref _searchHotkeyIdle,
+            WindowSystem,
             SearchWindow.Toggle);
-        ProcessShortcut(
+        _dialogueOverlayShortcut.Update(
             CanToggleDialogueOverlay && Config.TalkDialogueOverlayShortcutEnabled,
             Config.TalkDialogueOverlayShortcutHotkey,
-            ref _dialogueOverlayHotkeyIdle,
+            WindowSystem,
             DialogueTranslationWindow.Toggle);
-    }
-
-    private static void ProcessShortcut(bool enabled, VirtualKey[] hotkey, ref bool idle, Action trigger)
-    {
-        if (!enabled)
-        {
-            idle = true;
-            return;
-        }
-
-        if (idle)
-        {
-            if (!Hotkey.IsActive(hotkey)) return;
-
-            trigger();
-            idle = false;
-        }
-
-        // KeyState is cleared below, so ask windows whether the keys are still down
-        if (!IsPhysicallyHeld(hotkey))
-        {
-            idle = true;
-            return;
-        }
-
-        SuppressGameInput(hotkey);
-    }
-
-    private static bool IsPhysicallyHeld(VirtualKey[] hotkey) =>
-        hotkey.All(static key => (GetAsyncKeyState((int)key) & 0x8000) != 0);
-
-    [DllImport("user32.dll")]
-    private static extern short GetAsyncKeyState(int virtualKey);
-
-    // stop the game from using the same key too, e.g. a hotbar slot on it
-    // framework update runs before the game reads KeyState, so clear it every frame while held
-    private static void SuppressGameInput(VirtualKey[] hotkey)
-    {
-        foreach (var key in hotkey)
-        {
-            if (key is VirtualKey.CONTROL or VirtualKey.MENU or VirtualKey.SHIFT) continue;
-
-            Service.KeyState[key] = false;
-        }
     }
 
     private static BttLookupHistorySource SourceFor(BttLookupKind kind) => kind switch
