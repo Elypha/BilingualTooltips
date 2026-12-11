@@ -81,9 +81,9 @@ public partial class ConfigWindow
     private void DrawLookupHistoryActionsRow(string suffix, AlignedSettingsLayout.Scope layout)
     {
         layout.BeginRow("Actions", Ui.ColourWhiteDim);
-        if (ImGui.Button($"Open history{suffix}OpenHistory"))
+        if (ImGui.Button($"{(_plugin.LookupHistoryWindow.IsOpen ? "Hide" : "Show")} history window{suffix}ToggleHistory"))
         {
-            _plugin.LookupHistoryWindow.IsOpen = true;
+            _plugin.LookupHistoryWindow.Toggle();
         }
 
         ImGui.SameLine();
