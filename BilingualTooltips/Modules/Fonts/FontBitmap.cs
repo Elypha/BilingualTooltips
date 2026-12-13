@@ -2,13 +2,14 @@ using Dalamud.Interface.GameFonts;
 
 namespace BilingualTooltips.Modules.Fonts;
 
-internal sealed class FontBitmap(int lineHeight, Dictionary<char, FontBitmap.Glyph> glyphs)
+internal sealed class FontBitmap(int lineHeight, Dictionary<char, FontBitmap.Glyph> glyphs, float scale)
 {
     internal sealed record Glyph(int Advance, int X, int Y, int Width, int Height, byte[] Alpha);
     internal sealed record Raster(int Width, int Height, float TextWidth, float TextHeight, byte[] Rgba);
     public const int Padding = 1;
+    public float Scale { get; } = scale;
 
-    public static unsafe FontBitmap Capture(ImFontPtr font, ImFontAtlasPtr atlas, FdtReader nativeFont)
+    public static unsafe FontBitmap Capture(ImFontPtr font, ImFontAtlasPtr atlas, FdtReader nativeFont, float scale)
     {
         var textures = new (nint Pixels, int Width, int Height)[atlas.Textures.Size];
         for (var index = 0; index < textures.Length; index++)
@@ -34,20 +35,21 @@ internal sealed class FontBitmap(int lineHeight, Dictionary<char, FontBitmap.Gly
             for (var y = 0; y < pixelHeight; y++)
                 new ReadOnlySpan<byte>((byte*)pixels + (top + y) * width + left, pixelWidth).CopyTo(alpha.AsSpan(y * pixelWidth));
 
-            var advance = (int)MathF.Round(glyph.AdvanceX);
+            // advances stay in game units, ink and bearings are in texture pixels
+            var advance = (int)MathF.Round(glyph.AdvanceX / scale);
             var glyphX = (int)MathF.Round(glyph.X0);
             if (nativeFont.FindGlyph((int)glyph.Codepoint) is { } nativeGlyph)
             {
-                // use the game font's advance so the spacing looks like native text
-                glyphX += (int)MathF.Floor((nativeGlyph.AdvanceWidth - advance) / 2f);
                 advance = nativeGlyph.AdvanceWidth;
+                var cellWidth = (int)MathF.Round(advance * scale);
+                glyphX += (int)MathF.Floor((cellWidth - MathF.Round(glyph.AdvanceX)) / 2f);
                 // keep narrow punctuation like 。 inside its cell
-                glyphX = pixelWidth <= advance ? Math.Clamp(glyphX, 0, advance - pixelWidth) : Math.Max(-Padding, glyphX);
+                glyphX = pixelWidth <= cellWidth ? Math.Clamp(glyphX, 0, cellWidth - pixelWidth) : Math.Max(-Padding, glyphX);
             }
             result[(char)glyph.Codepoint] = new Glyph(advance, glyphX,
-                (int)MathF.Round(glyph.Y0 + nativeFont.FontHeader.Ascent - font.Ascent), pixelWidth, pixelHeight, alpha);
+                (int)MathF.Round(glyph.Y0 + nativeFont.FontHeader.Ascent * scale - font.Ascent), pixelWidth, pixelHeight, alpha);
         }
-        return new FontBitmap(nativeFont.FontHeader.LineHeight, result);
+        return new FontBitmap(nativeFont.FontHeader.LineHeight, result, scale);
     }
 
     // ～ is fine with the game font, we put it around duty names
@@ -59,8 +61,10 @@ internal sealed class FontBitmap(int lineHeight, Dictionary<char, FontBitmap.Gly
         var placed = new List<(Glyph Glyph, int X, int Y)>();
         var x = 0;
         var y = 0;
-        var maxX = 0;
-        var maxY = lineHeight;
+        var textWidth = 0;
+        var textHeight = lineHeight;
+        var inkRight = 0;
+        var inkBottom = 0;
         var spacing = lineSpacing > 0 ? lineSpacing : lineHeight;
         for (var i = 0; i < text.Length; i++)
         {
@@ -68,10 +72,9 @@ internal sealed class FontBitmap(int lineHeight, Dictionary<char, FontBitmap.Gly
             if (c == '\r') continue;
             if (c == '\n')
             {
-                maxX = Math.Max(maxX, x);
                 x = 0;
                 y += spacing;
-                maxY = Math.Max(maxY, y + lineHeight);
+                textHeight = y + lineHeight;
                 continue;
             }
             var glyph = Find(c == '\t' ? ' ' : c);
@@ -88,26 +91,25 @@ internal sealed class FontBitmap(int lineHeight, Dictionary<char, FontBitmap.Gly
             var required = wrapWidth > 0 && wordWidth <= wrapWidth ? wordWidth : advance;
             if (wrapWidth > 0 && x > 0 && x + required > wrapWidth)
             {
-                maxX = Math.Max(maxX, x);
                 x = 0;
                 y += spacing;
                 if (char.IsWhiteSpace(c)) continue;
             }
-            placed.Add((glyph, x, y));
+            var left = Pixels(x) + glyph.X;
+            var top = Pixels(y) + glyph.Y;
+            placed.Add((glyph, left + Padding, top + Padding));
+            inkRight = Math.Max(inkRight, left + glyph.Width);
+            inkBottom = Math.Max(inkBottom, top + glyph.Height);
             x += advance;
-            maxX = Math.Max(maxX, Math.Max(x, x - advance + glyph.X + glyph.Width));
-            maxY = Math.Max(maxY, y + Math.Max(lineHeight, glyph.Y + glyph.Height));
+            textWidth = Math.Max(textWidth, x);
+            textHeight = y + lineHeight;
         }
 
-        var textWidth = maxX;
-        var textHeight = maxY;
-        var width = Math.Max(1, textWidth + Padding * 2);
-        var height = Math.Max(1, textHeight + Padding * 2);
+        var width = Math.Max(Pixels(textWidth), inkRight) + Padding * 2;
+        var height = Math.Max(Pixels(textHeight), inkBottom) + Padding * 2;
         var alpha = new byte[checked(width * height)];
-        foreach (var (glyph, glyphX, glyphY) in placed)
+        foreach (var (glyph, left, top) in placed)
         {
-            var left = glyphX + glyph.X + Padding;
-            var top = glyphY + glyph.Y + Padding;
             for (var py = Math.Max(0, top); py < Math.Min(height, top + glyph.Height); py++)
             for (var px = Math.Max(0, left); px < Math.Min(width, left + glyph.Width); px++)
             {
@@ -148,6 +150,7 @@ internal sealed class FontBitmap(int lineHeight, Dictionary<char, FontBitmap.Gly
         return new Raster(width, height, textWidth, textHeight, rgba);
     }
 
+    private int Pixels(int units) => (int)MathF.Round(units * Scale);
     private Glyph? Find(char c) => glyphs.GetValueOrDefault(c) ?? glyphs.GetValueOrDefault('\uFFFD') ?? glyphs.GetValueOrDefault('?');
     private static bool IsWord(char c) => c < '\u2E80' && (char.IsLetterOrDigit(c) || c is '\'' or '-');
 }

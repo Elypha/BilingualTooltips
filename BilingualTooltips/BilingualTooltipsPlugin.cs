@@ -70,7 +70,7 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
         BilingualTooltipsConfigMigrator.MigrateIfNeeded(MioConfig.MainConfigFile);
         Config = MioConfig.Init<BilingualTooltipsConfig>();
         LoadTheme();
-        TranslationFonts = new TranslationFonts();
+        TranslationFonts = new TranslationFonts(Config.TooltipRenderingScale);
 
         Service.Commands.AddHandler(CommandMainWindow, new CommandInfo(OnCommandMainWindow)
         {

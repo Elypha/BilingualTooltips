@@ -5,33 +5,28 @@ using Dalamud.Interface.GameFonts;
 using Dalamud.Interface.ManagedFontAtlas;
 using Dalamud.IoC;
 using Dalamud.Storage.Assets;
+using FFXIVClientStructs.FFXIV.Component.GUI;
 
 namespace BilingualTooltips.Modules.Fonts;
 
 internal sealed class TranslationFonts : IDisposable
 {
     private const float SmallNativeFontGamma = 1.9f;
-    private static readonly byte[] NativeSizes = [12, 14];
-    private readonly object _buildLock = new();
-    private readonly Lazy<float> _lineHeightPerEm;
-    private readonly IFontHandle[] _nativeHandles;
-    private readonly FontBitmap?[] _bitmaps = new FontBitmap?[NativeSizes.Length];
-    private bool _disposed;
+    private readonly Task<(FontBitmap? Tooltip, FontBitmap? Name)> _bitmaps;
     private bool _reportedUnsupportedSize;
 
     [PluginService] private IDalamudAssetManager Assets { get; set; } = null!;
 
-    public TranslationFonts()
+    public TranslationFonts(int tooltipRenderingScale)
     {
         Service.PluginInterface.Inject(this);
-        _lineHeightPerEm = new Lazy<float>(() =>
-        {
-            using var stream = Assets.CreateStream(DalamudAsset.NotoSansCjkRegular);
-            return ReadLineHeightPerEm(stream);
-        });
         Body = CreateUi(20f);
         Ui = CreateUi(UiBuilder.DefaultFontSizePx);
-        _nativeHandles = [.. Enumerable.Range(0, NativeSizes.Length).Select(CreateNative)];
+
+        var globalScale = AtkUnitBase.GetGlobalUIScale();
+        if (globalScale <= 0) globalScale = 1f;
+        var tooltipScale = tooltipRenderingScale is >= 60 and <= 300 ? tooltipRenderingScale / 100f : globalScale;
+        _bitmaps = BuildBitmaps(tooltipScale, globalScale);
     }
 
     public IFontHandle Body { get; }
@@ -40,55 +35,68 @@ internal sealed class TranslationFonts : IDisposable
     // null while the atlas is still building
     public FontBitmap? GetBitmap(byte nativeSize)
     {
-        var index = Array.IndexOf(NativeSizes, nativeSize);
-        if (index >= 0) return Volatile.Read(ref _bitmaps[index]);
+        if (!_bitmaps.IsCompletedSuccessfully) return null;
+        if (nativeSize == 12) return _bitmaps.Result.Tooltip;
+        if (nativeSize == 14) return _bitmaps.Result.Name;
 
         if (!_reportedUnsupportedSize) Service.Log.Warning($"[Fonts] No bitmap for game font size {nativeSize}, translations there use the game font");
         _reportedUnsupportedSize = true;
         return null;
     }
 
-    private unsafe IFontHandle CreateUi(float size) =>
+    private static IFontHandle CreateUi(float size) =>
         Service.PluginInterface.UiBuilder.FontAtlas.NewDelegateFontHandle(toolkit => toolkit.OnPreBuild(preBuild =>
         {
             var font = AddFont(preBuild, size);
+            preBuild.Font = font;
             preBuild.RegisterPostBuild(() => AddFormattingGlyph(font));
         }));
 
-    private IFontHandle CreateNative(int index) =>
-        Service.PluginInterface.UiBuilder.FontAtlas.NewDelegateFontHandle(toolkit => toolkit.OnPreBuild(preBuild =>
+    private async Task<(FontBitmap? Tooltip, FontBitmap? Name)> BuildBitmaps(float tooltipScale, float globalScale)
+    {
+        FontBitmap? tooltip = null, name = null;
+        try
         {
-            var nativeSize = NativeSizes[index];
-            var nativeFont = new FdtReader(Service.Data.GetFile($"common/font/AXIS_{nativeSize}.fdt")!.Data);
-            // SizePx is line height not em size, convert it so cjk glyphs match the game font size
-            var font = AddFont(preBuild, nativeSize * _lineHeightPerEm.Value, nativeSize);
-            // copy the glyphs out here, the atlas can be rebuilt or disposed anytime after this
-            preBuild.RegisterPostBuild(() =>
+            using var atlas = Service.PluginInterface.UiBuilder.CreateFontAtlas(FontAtlasAutoRebuildMode.Disable, isGlobalScaled: false);
+            atlas.BuildStepChange += toolkit => toolkit.OnPreBuild(preBuild =>
             {
-                AddFormattingGlyph(font);
-                var bitmap = FontBitmap.Capture(font, preBuild.NewImAtlas, nativeFont);
-                lock (_buildLock)
-                {
-                    if (_disposed) return;
-                    Volatile.Write(ref _bitmaps[index], bitmap);
-                }
+                using var stream = Assets.CreateStream(DalamudAsset.NotoSansCjkRegular);
+                var lineHeightPerEm = ReadLineHeightPerEm(stream);
+                AddNativeFont(preBuild, 12, tooltipScale, lineHeightPerEm, bitmap => tooltip = bitmap);
+                AddNativeFont(preBuild, 14, globalScale, lineHeightPerEm, bitmap => name = bitmap);
             });
-        }));
+            await atlas.BuildFontsAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Service.Log.Warning(ex, "[Fonts] Failed to build font bitmaps, falling back to the game font");
+        }
+        return (tooltip, name);
+    }
 
-    private static ImFontPtr AddFont(IFontAtlasBuildToolkitPreBuild preBuild, float size, byte nativeSize = 0)
+    private static void AddNativeFont(IFontAtlasBuildToolkitPreBuild preBuild, byte size, float scale, float lineHeightPerEm, Action<FontBitmap> capture)
+    {
+        var nativeFont = new FdtReader(Service.Data.GetFile($"common/font/AXIS_{size}.fdt")!.Data);
+        var font = AddFont(preBuild, size * lineHeightPerEm, size, scale);
+        preBuild.RegisterPostBuild(() =>
+        {
+            AddFormattingGlyph(font);
+            capture(FontBitmap.Capture(font, preBuild.NewImAtlas, nativeFont, scale));
+        });
+    }
+
+    private static ImFontPtr AddFont(IFontAtlasBuildToolkitPreBuild preBuild, float size, byte nativeSize = 0, float scale = 1f)
     {
         var config = new SafeFontConfig
         {
-            SizePx = size,
+            SizePx = size * scale,
+            PixelSnapH = scale == 1f,
             GlyphRanges = TranslationFontGlyphRanges.All,
         };
         // 12px looks too thin next to the game font, 14px is ok
         if (nativeSize == 12) config.RasterizerGamma = SmallNativeFontGamma;
         var font = preBuild.AddDalamudAssetFont(DalamudAsset.NotoSansCjkRegular, config);
-        // the game already scales native nodes, skip dalamud's global font scale
-        if (nativeSize != 0) preBuild.SetFontScaleMode(font, FontScaleMode.SkipHandling);
-        preBuild.AddGameSymbol(new SafeFontConfig { SizePx = size, MergeFont = font });
-        preBuild.Font = font;
+        preBuild.AddGameSymbol(new SafeFontConfig { SizePx = config.SizePx, MergeFont = font });
         return font;
     }
 
@@ -131,12 +139,6 @@ internal sealed class TranslationFonts : IDisposable
 
     public void Dispose()
     {
-        lock (_buildLock)
-        {
-            _disposed = true;
-            Array.Clear(_bitmaps);
-        }
-        foreach (var handle in _nativeHandles) handle.Dispose();
         Ui.Dispose();
         Body.Dispose();
     }

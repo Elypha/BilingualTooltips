@@ -46,6 +46,7 @@ public class BilingualTooltipsConfig : IMioConfig
     public bool TooltipShortcutEnabled = false;
     public VirtualKey[] TooltipShortcutHotkey = [VirtualKey.CONTROL, VirtualKey.MENU, VirtualKey.T];
 
+    public int TooltipRenderingScale = 0;
     public int ItemNameColourKey = 3;
     public int ItemDescriptionColourKey = 3;
     public int ActionNameColourKey = 3;

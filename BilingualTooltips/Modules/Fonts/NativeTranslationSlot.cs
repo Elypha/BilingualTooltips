@@ -60,13 +60,15 @@ internal sealed unsafe class NativeTranslationSlot
                 {
                     _addon = addon;
                     _node = (AtkResNode*)image;
-                    var scaleX = maxWidth > 0 && _width > maxWidth ? maxWidth / _width : 1f;
-                    image->AtkResNode.SetScaleX(scaleX);
+                    var scaleY = 1f / bitmap.Scale;
+                    var scaleX = maxWidth > 0 && _width > maxWidth ? scaleY * maxWidth / _width : scaleY;
+                    image->AtkResNode.SetScale(scaleX, scaleY);
                     var alignX = (int)alignment % 3;
                     var alignY = (int)alignment / 3;
                     var offsetX = fixedWidth > 0 ? (fixedWidth - _width) * alignX / 2f : 0;
                     var offsetY = fixedHeight > 0 ? (fixedHeight - _height) * alignY / 2f : 0;
-                    return new NativeTranslationNode((AtkResNode*)image, offsetX - FontBitmap.Padding * scaleX, offsetY - FontBitmap.Padding, _height);
+                    return new NativeTranslationNode((AtkResNode*)image,
+                        offsetX - FontBitmap.Padding * scaleX, offsetY - FontBitmap.Padding * scaleY, _height, bitmap.Scale);
                 }
             }
             catch (Exception ex)
@@ -201,7 +203,7 @@ internal sealed unsafe class NativeTranslationSlot
     private sealed record CacheKey(FontBitmap Font, string Text, byte FontSize, byte LineSpacing, float WrapWidth, uint Colour, uint EdgeColour, bool Edge);
 }
 
-internal readonly unsafe struct NativeTranslationNode(AtkResNode* node, float offsetX, float offsetY, float height)
+internal readonly unsafe struct NativeTranslationNode(AtkResNode* node, float offsetX, float offsetY, float height, float scale = 1f)
 {
     public AtkResNode* Node => node;
     public float Height => height;
@@ -210,11 +212,21 @@ internal readonly unsafe struct NativeTranslationNode(AtkResNode* node, float of
     {
         x += offsetX;
         y += offsetY;
-        // whole pixels or the text gets blurry
         if (node->Type == NodeType.Image)
         {
-            x = MathF.Ceiling(x);
-            y = MathF.Round(y);
+            // ScreenX/Y can still be from the previous layout
+            var parentX = 0f;
+            var parentY = 0f;
+            if (scale != 1f)
+            {
+                for (var parent = node->ParentNode; parent != null && parent->ParentNode != null; parent = parent->ParentNode)
+                {
+                    parentX += parent->X;
+                    parentY += parent->Y;
+                }
+            }
+            x = MathF.Ceiling((x + parentX) * scale) / scale - parentX;
+            y = MathF.Round((y + parentY) * scale) / scale - parentY;
         }
         node->SetPositionFloat(x, y);
     }

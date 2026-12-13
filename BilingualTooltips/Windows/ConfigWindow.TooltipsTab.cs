@@ -7,6 +7,7 @@ namespace BilingualTooltips.Windows;
 
 public partial class ConfigWindow
 {
+    private static readonly int[] TooltipScales = [0, 60, 80, 90, 100, 110, 120, 125, 130, 140, 150, 160, 175, 180, 200, 250, 300];
     private readonly HotkeyEditor _tooltipShortcutHotkeyEditor = new();
 
     private void DrawTooltipsTab()
@@ -133,6 +134,23 @@ public partial class ConfigWindow
             });
     }
 
+    private void DrawTooltipScale(string id)
+    {
+        static string Label(int scale) => scale == 0 ? "Auto" : $"{scale}%";
+
+        ref var current = ref _plugin.Config.TooltipRenderingScale;
+        ImGui.SetNextItemWidth(160);
+        using var combo = ImRaii.Combo(id, Label(current), ImGuiComboFlags.HeightLargest);
+        if (!combo) return;
+
+        foreach (var scale in TooltipScales)
+        {
+            if (!ImGui.Selectable(Label(scale), scale == current) || scale == current) continue;
+            current = scale;
+            MioConfig.Save();
+        }
+    }
+
     private void DrawTooltipAppearanceSettings(string suffix, AlignedSettingsLayout.Scope layout)
     {
         ImGui.TextColored(Ui.ColourCyan, "Tooltip appearance");
@@ -140,6 +158,10 @@ public partial class ConfigWindow
         using var table = layout.BeginTable("##BTTTooltipAppearance");
         if (!table) return;
 
+        layout.BeginRow("Rendering scale", Ui.ColourWhiteDim);
+        DrawTooltipScale($"{suffix}TooltipRenderingScale");
+        ImGuiComponents.HelpMarker(
+            "Auto follows the game's global UI scale. If you scale tooltips separately, select their scale here. Reload the plugin to apply changes.");
         SettingsRows.DefaultedInputInt(
             layout,
             "Item name colour",
