@@ -35,4 +35,8 @@
     <PackageReference Include="ZstdSharp.Port" Version="0.8.8" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="..\CHANGELOG.md" LogicalName="BilingualTooltips.CHANGELOG.md" />
+  </ItemGroup>
+
 </Project>

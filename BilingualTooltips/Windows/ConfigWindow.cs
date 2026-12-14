@@ -1,4 +1,5 @@
 using BilingualTooltips.Configuration;
+using BilingualTooltips.Modules.Fonts;
 using Miosuke.Configuration;
 using Miosuke.UiHelper;
 
@@ -13,14 +14,15 @@ public partial class ConfigWindow : Window, IDisposable
     private const string GameUiTabName = "Game UI";
     private const string DialogueTabName = "NPC dialogue";
     private const string ResourcesTabName = "Resources";
-    private const string HelpTabName = "Help";
     private static readonly Vector4 HistoryTabColour = Ui.HslaToDecimal(225, 1.00, 0.90);
     private static readonly Vector4 SearchTabColour = Ui.HslaToDecimal(320, 0.70, 0.86);
     private static readonly Vector4 TooltipsTabColour = Ui.HslaToDecimal(85, 0.58, 0.76);
     private static readonly Vector4 GameUiTabColour = Ui.HslaToDecimal(135, 0.71, 0.80);
     private static readonly Vector4 DialogueTabColour = Ui.HslaToDecimal(200, 1.00, 0.84);
     private static readonly Vector4 ResourcesTabColour = Ui.HslaToDecimal(270, 0.80, 0.86);
-    private static readonly Vector4 HelpTabColour = Ui.HslaToDecimal(39, 1.00, 0.82);
+    private static readonly Vector4 HelpColour = Ui.HslaToDecimal(39, 1.00, 0.82);
+    private static readonly string HelpLabel = $"Help {TranslationFonts.HelpIcon}###Help";
+    private static readonly string HelpLabelUnread = $"Help {TranslationFonts.HelpIcon} •###Help";
     private static readonly BilingualTooltipsConfig DefaultConfig = new();
     private static readonly BttLanguage[] GameTextLanguages = [BttLanguage.Off, .. BttLanguageExtensions.AllLanguages];
 
@@ -46,7 +48,6 @@ public partial class ConfigWindow : Window, IDisposable
             new ConfigTab(GameUiTabName, DrawGameUiTab, GameUiTabColour),
             new ConfigTab(DialogueTabName, DrawDialogueTab, DialogueTabColour),
             new ConfigTab(ResourcesTabName, DrawResourcesTab, ResourcesTabColour),
-            new ConfigTab(HelpTabName, DrawHelpTab, HelpTabColour),
         ];
     }
 
@@ -55,13 +56,9 @@ public partial class ConfigWindow : Window, IDisposable
         ResetHistoryShowcase();
     }
 
-    public void OpenResources() => OpenTab(ResourcesTabName);
-
-    public void OpenHelp() => OpenTab(HelpTabName);
-
-    private void OpenTab(string name)
+    public void OpenResources()
     {
-        _requestedTabName = name;
+        _requestedTabName = ResourcesTabName;
         IsOpen = true;
     }
 
@@ -108,6 +105,25 @@ public partial class ConfigWindow : Window, IDisposable
             Gap(0.32f);
             tab.Draw();
         }
+
+        DrawHelpButton();
+    }
+
+    private void DrawHelpButton()
+    {
+        var unread = _plugin.Changelog.HasUnread;
+        var label = unread ? HelpLabelUnread : HelpLabel;
+        using (_plugin.TranslationFonts.Ui.Push())
+        using (ImRaii.PushColor(ImGuiCol.Text, HelpColour))
+        {
+            if (ImGui.TabItemButton(label, ImGuiTabItemFlags.Trailing | ImGuiTabItemFlags.NoTooltip))
+                _plugin.HelpWindow.OpenGuide();
+        }
+
+        if (!ImGui.IsItemHovered()) return;
+        ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+        const string hint = "Open the guide, changelog and support links.";
+        ImGui.SetTooltip(unread ? hint + "\nNew changelog available." : hint);
     }
 
     private void UpdateGameTextLanguages()

@@ -6,11 +6,13 @@ using Dalamud.Interface.ManagedFontAtlas;
 using Dalamud.IoC;
 using Dalamud.Storage.Assets;
 using FFXIVClientStructs.FFXIV.Component.GUI;
+using Miosuke.UiHelper;
 
 namespace BilingualTooltips.Modules.Fonts;
 
 internal sealed class TranslationFonts : IDisposable
 {
+    public const char HelpIcon = (char)FontAwesomeIcon.BookOpen;
     private const float SmallNativeFontGamma = 1.9f;
     private readonly Task<(FontBitmap? Tooltip, FontBitmap? Name)> _bitmaps;
     private bool _reportedUnsupportedSize;
@@ -21,7 +23,7 @@ internal sealed class TranslationFonts : IDisposable
     {
         Service.PluginInterface.Inject(this);
         Body = CreateUi(20f);
-        Ui = CreateUi(UiBuilder.DefaultFontSizePx);
+        Ui = CreateUi(UiBuilder.DefaultFontSizePx, withIcons: true);
 
         var globalScale = AtkUnitBase.GetGlobalUIScale();
         if (globalScale <= 0) globalScale = 1f;
@@ -44,10 +46,19 @@ internal sealed class TranslationFonts : IDisposable
         return null;
     }
 
-    private static IFontHandle CreateUi(float size) =>
+    private static IFontHandle CreateUi(float size, bool withIcons = false) =>
         Service.PluginInterface.UiBuilder.FontAtlas.NewDelegateFontHandle(toolkit => toolkit.OnPreBuild(preBuild =>
         {
             var font = AddFont(preBuild, size);
+            if (withIcons)
+            {
+                preBuild.AddDalamudAssetFont(DalamudAsset.FontAwesomeFreeSolid, new SafeFontConfig
+                {
+                    SizePx = size * 0.7f,
+                    GlyphRanges = new FluentGlyphRangeBuilder().With(HelpIcon).With(MarkdownView.ExternalLinkIcon).BuildExact(),
+                    MergeFont = font,
+                });
+            }
             preBuild.Font = font;
             preBuild.RegisterPostBuild(() => AddFormattingGlyph(font));
         }));

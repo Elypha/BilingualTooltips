@@ -45,10 +45,12 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
     public BttLookupHistoryStore LookupHistory { get; set; }
     public BttLookupResolver LookupResolver { get; set; }
     public GameTextIpc GameTextIpc { get; set; }
+    internal Changelog Changelog { get; }
 
     // windows
     // --------------------------------
     public ConfigWindow ConfigWindow { get; init; }
+    public HelpWindow HelpWindow { get; init; }
     public LookupHistoryWindow LookupHistoryWindow { get; init; }
     public SearchWindow SearchWindow { get; init; }
     public DialogueTranslationWindow DialogueTranslationWindow { get; init; }
@@ -75,10 +77,11 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
         Service.Commands.AddHandler(CommandMainWindow, new CommandInfo(OnCommandMainWindow)
         {
             HelpMessage = "main command entry:\n" +
-                "└ /btt → open the help page.\n" +
-                "└ /btt c|config → open the configuration window.\n" +
-                "└ /btt ml|history → open the lookup history window.\n" +
-                "└ /btt search → open the search window.\n" +
+                "└ /btt or /btt help → open the guide.\n" +
+                "└ /btt changelog → open the changelog.\n" +
+                "└ /btt c|config → toggle the configuration window.\n" +
+                "└ /btt ml|history → toggle the lookup history window.\n" +
+                "└ /btt search → toggle the search window.\n" +
                 "└ /btt dialogue → toggle the NPC dialogue overlay."
         });
 
@@ -97,14 +100,17 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
         DialogueHandler = new DialogueHandler(this);
         LookupHistory = new BttLookupHistoryStore();
         LookupResolver = new BttLookupResolver(this);
+        Changelog = new Changelog(this);
 
         // windows
         // --------------------------------
         ConfigWindow = new ConfigWindow(this);
+        HelpWindow = new HelpWindow(this);
         LookupHistoryWindow = new LookupHistoryWindow(this);
         SearchWindow = new SearchWindow(this);
         DialogueTranslationWindow = new DialogueTranslationWindow(this);
         WindowSystem.AddWindow(ConfigWindow);
+        WindowSystem.AddWindow(HelpWindow);
         WindowSystem.AddWindow(LookupHistoryWindow);
         WindowSystem.AddWindow(SearchWindow);
         WindowSystem.AddWindow(DialogueTranslationWindow);
@@ -135,6 +141,7 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
         WindowSystem.RemoveAllWindows();
 
         // modules
+        Changelog.Dispose();
         TooltipHandler.Dispose();
         ContentsFinderHandler.Dispose();
         CosmicMissionsHandler.Dispose();
@@ -142,6 +149,7 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
 
         // windows
         ConfigWindow.Dispose();
+        HelpWindow.Dispose();
         LookupHistoryWindow.Dispose();
         SearchWindow.Dispose();
         LookupHistory.Flush();
@@ -159,7 +167,7 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
 
     public void DrawMainUI()
     {
-        ConfigWindow.OpenHelp();
+        HelpWindow.OpenGuide();
     }
 
     public void DrawConfigUI()
@@ -217,9 +225,17 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
     {
         switch (args)
         {
-            case "":
-                ConfigWindow.OpenHelp();
+            case "" or "help":
+                HelpWindow.OpenGuide();
                 break;
+            case "changelog":
+                HelpWindow.OpenChangelog();
+                break;
+#if DEBUG
+            case "changelog preview":
+                Changelog.PreviewAnnouncement();
+                break;
+#endif
             case "config" or "c":
                 ConfigWindow.Toggle();
                 break;
@@ -243,6 +259,7 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
 
     public void OnFrameUpdate(IFramework framework)
     {
+        Changelog.TryAnnounce();
         LookupHistory.FlushIfDue();
         DialogueHandler.OnFrameUpdate();
         GameTextIpc.OnFrameUpdate();
