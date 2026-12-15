@@ -255,7 +255,7 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
         }
     }
 
-    private bool CanToggleDialogueOverlay => Config is { TalkDialogueEnabled: true, TalkDialogueOverlayEnabled: true };
+    internal bool CanToggleDialogueOverlay => Config is { TalkDialogueEnabled: true, TalkDialogueOverlayEnabled: true };
 
     public void OnFrameUpdate(IFramework framework)
     {

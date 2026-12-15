@@ -32,8 +32,17 @@ public sealed partial class HelpWindow : Window, IDisposable
             ShowTooltip = () => ImGui.SetTooltip("Open settings"),
         });
 
+        _guides =
+        [
+            LoadGuide("en", "English", "GUIDE.md"),
+            LoadGuide("ja", "日本語", "GUIDE.ja.md"),
+            LoadGuide("zh", "简体中文", "GUIDE.zh-Hans.md"),
+        ];
+        var language = plugin.Config.GuideLanguage ?? Service.PluginInterface.UiLanguage;
+        _guide = _guides.FirstOrDefault(guide => guide.Code == language) ?? _guides[0];
+
         var glyphs = new FluentGlyphRangeBuilder().With(' ', '~');
-        foreach (var title in plugin.Changelog.Headings)
+        foreach (var title in plugin.Changelog.Headings.Concat(_guides.SelectMany(guide => guide.View.Headings)))
             glyphs.With(title);
         var ranges = glyphs.Build();
         _headingFont = Service.PluginInterface.UiBuilder.FontAtlas.NewDelegateFontHandle(toolkit => toolkit.OnPreBuild(preBuild =>
@@ -88,6 +97,7 @@ public sealed partial class HelpWindow : Window, IDisposable
         if (!tab || (_requestedPage.HasValue && _requestedPage != page)) return;
         _requestedPage = null;
 
+        if (page == Page.Guide) DrawGuideLanguage();
         if (page == Page.Changelog && !_visitedChangelog) ImGuiP.SetNextWindowScroll(Vector2.Zero);
         using var child = BeginPage();
         if (!child) return;
@@ -95,7 +105,7 @@ public sealed partial class HelpWindow : Window, IDisposable
         switch (page)
         {
             case Page.Guide:
-                DrawInterfaceCuesSection();
+                _guide.View.Draw(_headingFont);
                 break;
             case Page.Changelog:
                 if (!_visitedChangelog)

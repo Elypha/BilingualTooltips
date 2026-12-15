@@ -19,6 +19,7 @@ public class BilingualTooltipsConfig : IMioConfig
     // --------------------------------
     public bool EnableTheme = true;
     public string CustomTheme = "";
+    public string? GuideLanguage;
 
     // history
     // --------------------------------

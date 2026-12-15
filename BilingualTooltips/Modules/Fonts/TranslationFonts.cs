@@ -13,6 +13,8 @@ namespace BilingualTooltips.Modules.Fonts;
 internal sealed class TranslationFonts : IDisposable
 {
     public const char HelpIcon = (char)FontAwesomeIcon.BookOpen;
+    public const char LanguageIcon = (char)FontAwesomeIcon.Language;
+    public const char CaretIcon = (char)FontAwesomeIcon.CaretDown;
     private const float SmallNativeFontGamma = 1.9f;
     private readonly Task<(FontBitmap? Tooltip, FontBitmap? Name)> _bitmaps;
     private bool _reportedUnsupportedSize;
@@ -55,7 +57,8 @@ internal sealed class TranslationFonts : IDisposable
                 preBuild.AddDalamudAssetFont(DalamudAsset.FontAwesomeFreeSolid, new SafeFontConfig
                 {
                     SizePx = size * 0.7f,
-                    GlyphRanges = new FluentGlyphRangeBuilder().With(HelpIcon).With(MarkdownView.ExternalLinkIcon).BuildExact(),
+                    GlyphRanges = new FluentGlyphRangeBuilder()
+                        .With(HelpIcon).With(LanguageIcon).With(CaretIcon).With(MarkdownView.ExternalLinkIcon).BuildExact(),
                     MergeFont = font,
                 });
             }

@@ -21,7 +21,7 @@
 - **Open automatically** and **Close automatically** are now separate options for NPC dialogue.
 - Fix shortcuts not working while typing in a BTT window.
 - Fix missing translations when the client reports a language but has no text for it.
-- `/btt` now opens **Help** in a separate window. Use `/btt changelog` to browse past updates.
+- `/btt` now opens **Help** in a separate window. Read the guide in English, Japanese or Simplified Chinese, or use `/btt changelog` to browse past updates.
 - You can now close the lookup history window from **History** too.
 - Other plugins can now look up game text in all seven languages via [IPC](IPC.md).
 

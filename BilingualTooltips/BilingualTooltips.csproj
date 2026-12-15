@@ -37,6 +37,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="..\CHANGELOG.md" LogicalName="BilingualTooltips.CHANGELOG.md" />
+    <EmbeddedResource Include="..\GUIDE*.md" WithCulture="false" LogicalName="BilingualTooltips.%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>
