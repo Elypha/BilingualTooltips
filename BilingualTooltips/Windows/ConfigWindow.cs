@@ -1,5 +1,4 @@
 using BilingualTooltips.Configuration;
-using BilingualTooltips.Modules.Fonts;
 using Miosuke.Configuration;
 using Miosuke.UiHelper;
 
@@ -20,9 +19,6 @@ public partial class ConfigWindow : Window, IDisposable
     private static readonly Vector4 GameUiTabColour = Ui.HslaToDecimal(135, 0.71, 0.80);
     private static readonly Vector4 DialogueTabColour = Ui.HslaToDecimal(200, 1.00, 0.84);
     private static readonly Vector4 ResourcesTabColour = Ui.HslaToDecimal(270, 0.80, 0.86);
-    private static readonly Vector4 HelpColour = Ui.HslaToDecimal(39, 1.00, 0.82);
-    private static readonly string HelpLabel = $"Help {TranslationFonts.HelpIcon}###Help";
-    private static readonly string HelpLabelUnread = $"Help {TranslationFonts.HelpIcon} •###Help";
     private static readonly BilingualTooltipsConfig DefaultConfig = new();
     private static readonly BttLanguage[] GameTextLanguages = [BttLanguage.Off, .. BttLanguageExtensions.AllLanguages];
 
@@ -106,24 +102,7 @@ public partial class ConfigWindow : Window, IDisposable
             tab.Draw();
         }
 
-        DrawHelpButton();
-    }
-
-    private void DrawHelpButton()
-    {
-        var unread = _plugin.Changelog.HasUnread;
-        var label = unread ? HelpLabelUnread : HelpLabel;
-        using (_plugin.TranslationFonts.Ui.Push())
-        using (ImRaii.PushColor(ImGuiCol.Text, HelpColour))
-        {
-            if (ImGui.TabItemButton(label, ImGuiTabItemFlags.Trailing | ImGuiTabItemFlags.NoTooltip))
-                _plugin.HelpWindow.OpenGuide();
-        }
-
-        if (!ImGui.IsItemHovered()) return;
-        ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-        const string hint = "Open the guide, changelog and support links.";
-        ImGui.SetTooltip(unread ? hint + "\nNew changelog available." : hint);
+        HelpWindow.DrawTabButton(_plugin.Changelog.HasUnread, _plugin.HelpWindow.OpenGuide, _plugin.TranslationFonts.Ui);
     }
 
     private void UpdateGameTextLanguages()

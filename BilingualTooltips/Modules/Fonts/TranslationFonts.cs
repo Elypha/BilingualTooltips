@@ -12,9 +12,6 @@ namespace BilingualTooltips.Modules.Fonts;
 
 internal sealed class TranslationFonts : IDisposable
 {
-    public const char HelpIcon = (char)FontAwesomeIcon.BookOpen;
-    public const char LanguageIcon = (char)FontAwesomeIcon.Language;
-    public const char CaretIcon = (char)FontAwesomeIcon.CaretDown;
     private const float SmallNativeFontGamma = 1.9f;
     private readonly Task<(FontBitmap? Tooltip, FontBitmap? Name)> _bitmaps;
     private bool _reportedUnsupportedSize;
@@ -49,22 +46,7 @@ internal sealed class TranslationFonts : IDisposable
     }
 
     private static IFontHandle CreateUi(float size, bool withIcons = false) =>
-        Service.PluginInterface.UiBuilder.FontAtlas.NewDelegateFontHandle(toolkit => toolkit.OnPreBuild(preBuild =>
-        {
-            var font = AddFont(preBuild, size);
-            if (withIcons)
-            {
-                preBuild.AddDalamudAssetFont(DalamudAsset.FontAwesomeFreeSolid, new SafeFontConfig
-                {
-                    SizePx = size * 0.7f,
-                    GlyphRanges = new FluentGlyphRangeBuilder()
-                        .With(HelpIcon).With(LanguageIcon).With(CaretIcon).With(MarkdownView.ExternalLinkIcon).BuildExact(),
-                    MergeFont = font,
-                });
-            }
-            preBuild.Font = font;
-            preBuild.RegisterPostBuild(() => AddFormattingGlyph(font));
-        }));
+        Miosuke.UiHelper.Fonts.CreateNotoSansCjk(size, icons: withIcons ? HelpWindow.RequiredIcons : default);
 
     private async Task<(FontBitmap? Tooltip, FontBitmap? Name)> BuildBitmaps(float tooltipScale, float globalScale)
     {
@@ -91,33 +73,10 @@ internal sealed class TranslationFonts : IDisposable
     private static void AddNativeFont(IFontAtlasBuildToolkitPreBuild preBuild, byte size, float scale, float lineHeightPerEm, Action<FontBitmap> capture)
     {
         var nativeFont = new FdtReader(Service.Data.GetFile($"common/font/AXIS_{size}.fdt")!.Data);
-        var font = AddFont(preBuild, size * lineHeightPerEm, size, scale);
-        preBuild.RegisterPostBuild(() =>
-        {
-            AddFormattingGlyph(font);
-            capture(FontBitmap.Capture(font, preBuild.NewImAtlas, nativeFont, scale));
-        });
-    }
-
-    private static ImFontPtr AddFont(IFontAtlasBuildToolkitPreBuild preBuild, float size, byte nativeSize = 0, float scale = 1f)
-    {
-        var config = new SafeFontConfig
-        {
-            SizePx = size * scale,
-            PixelSnapH = scale == 1f,
-            GlyphRanges = TranslationFontGlyphRanges.All,
-        };
         // 12px looks too thin next to the game font, 14px is ok
-        if (nativeSize == 12) config.RasterizerGamma = SmallNativeFontGamma;
-        var font = preBuild.AddDalamudAssetFont(DalamudAsset.NotoSansCjkRegular, config);
-        preBuild.AddGameSymbol(new SafeFontConfig { SizePx = config.SizePx, MergeFont = font });
-        return font;
-    }
-
-    private static unsafe void AddFormattingGlyph(ImFontPtr font)
-    {
-        // a korean name has a RLM (U+200F) in it, don't draw a box for it
-        font.AddGlyph(null, '\u200F', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        var gamma = size == 12 ? SmallNativeFontGamma : (float?)null;
+        var font = Miosuke.UiHelper.Fonts.AddNotoSansCjk(preBuild, size * lineHeightPerEm * scale, pixelSnapH: scale == 1f, rasterizerGamma: gamma);
+        preBuild.RegisterPostBuild(() => capture(FontBitmap.Capture(font, preBuild.NewImAtlas, nativeFont, scale)));
     }
 
     internal static float ReadLineHeightPerEm(Stream stream)

@@ -16,6 +16,7 @@ using Dalamud.Interface.Style;
 using Dalamud.Plugin.Services;
 using Miosuke.Configuration;
 using Miosuke.Messages;
+using Miosuke.UiHelper;
 using Miosuke.UserActions;
 
 namespace BilingualTooltips;
@@ -45,7 +46,7 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
     public BttLookupHistoryStore LookupHistory { get; set; }
     public BttLookupResolver LookupResolver { get; set; }
     public GameTextIpc GameTextIpc { get; set; }
-    internal Changelog Changelog { get; }
+    internal PluginChangelog Changelog { get; }
 
     // windows
     // --------------------------------
@@ -100,12 +101,12 @@ public sealed class BilingualTooltipsPlugin : IDalamudPlugin
         DialogueHandler = new DialogueHandler(this);
         LookupHistory = new BttLookupHistoryStore();
         LookupResolver = new BttLookupResolver(this);
-        Changelog = new Changelog(this);
+        Changelog = HelpContent.CreateChangelog(this);
 
         // windows
         // --------------------------------
         ConfigWindow = new ConfigWindow(this);
-        HelpWindow = new HelpWindow(this);
+        HelpWindow = HelpContent.CreateWindow(this);
         LookupHistoryWindow = new LookupHistoryWindow(this);
         SearchWindow = new SearchWindow(this);
         DialogueTranslationWindow = new DialogueTranslationWindow(this);
